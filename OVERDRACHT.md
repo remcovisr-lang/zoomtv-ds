@@ -214,3 +214,5 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   Logboek: "buffer leeg", "bijgevuld", en elke 10 min "voorraad" (loopt die langzaam af = klokverschil met de geluidskaart).
 - Test: `tests/test_buffer.py`, op de pc `tests\hapertest.bat` (eerst oud gedrag, dan met bijvullen) -> hapertest.log.
 - Bijwerken: speler stopt nu in een eigen thread (hing 24-12 19:52 in `updater._on_downloaded`).
+- Op de pc nagemeten 21:59 (hapertest: provider levert in stoten van 1 s, één hik van 4 s): oud gedrag daarna 10x haperen in 10 s bij 1,4 s
+  voorraad, met bijvullen 0x (één onderbreking van 5,3 s). 1.2.1 uitgegeven 24-12, 22:05. Nog niet bevestigd door de gebruiker.
