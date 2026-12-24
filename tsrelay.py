@@ -6,6 +6,7 @@ SPS erin), met de inhoudsopgave (PAT/PMT) ervoor.
 
 Films gaan er ook door: zelfde programmanaam (User-Agent) als ZoomTV, en nooit twee verbindingen tegelijk (het
 abonnement staat er maar één toe). In het logboek komen nooit adressen (daar staan de inloggegevens in)."""
+import os
 import re
 import socket
 import threading
@@ -335,10 +336,36 @@ class Live:
             _kill(self.resp)
 
 
+class _FileResp:
+    """Bestand op de pc, in dezelfde vorm als een antwoord van een server."""
+
+    def __init__(self, path, rng):
+        size = os.path.getsize(path)
+        m = re.match(r"bytes=(\d+)-(\d*)", rng or "")
+        a = min(int(m[1]), size) if m else 0
+        end = min(int(m[2]), size - 1) if m and m[2] else size - 1
+        self.left = end - a + 1
+        self.status = 206 if m else 200
+        self.headers = {"Content-Length": str(self.left), "Accept-Ranges": "bytes"}
+        if m:
+            self.headers["Content-Range"] = f"bytes {a}-{end}/{size}"
+        self.f = open(path, "rb")
+        self.f.seek(a)
+
+    def read1(self, n):
+        d = self.f.read(min(n, self.left))
+        self.left -= len(d)
+        return d
+
+    def close(self):
+        self.f.close()
+
+
 class Film:
     """Film/aflevering: bytes doorgeven inclusief springen (Range). Eén verbinding tegelijk."""
 
-    def __init__(self, url, ua, log):
+    def __init__(self, url, ua, log, subs=None):
+        self.subs = subs                 # dssubs.MkvSubs: kijkt mee voor de ondertitels
         self.url, self.ua, self.log = url, ua, log
         self.lock = threading.Lock()
         self.cur, self.closed, self.n = None, False, 0
@@ -353,7 +380,8 @@ class Film:
             self.n += 1
             t0 = time.time()
             try:
-                r = _open(self.url, self.ua, h.headers.get("Range"), 30)
+                rng = h.headers.get("Range")
+                r = _open(self.url, self.ua, rng, 30) if re.match(r"https?://", self.url, re.I) else _FileResp(self.url, rng)
             except urllib.error.HTTPError as e:
                 self.log(f"DS: film: de provider antwoordt met fout {e.code}")
                 h.send_error(e.code)
@@ -373,10 +401,14 @@ class Film:
                     h.send_header(k, r.headers[k])
             h.send_header("Connection", "close")
             h.end_headers()
+            m = re.match(r"bytes=(\d+)", rng or "") if r.status == 206 else None
+            look = self.subs.reader(int(m[1]) if m else 0) if self.subs else None
             while not self.closed:
                 d = r.read1(262144)
                 if not d:
                     break
+                if look:
+                    look.feed(d)
                 h.wfile.write(d)
         finally:
             _kill(r)
@@ -422,17 +454,18 @@ class Relay:
         if it is not None:
             it.close()
 
-    def open(self, url, ua, abort=lambda: False):
+    def open(self, url, ua, abort=lambda: False, subs=None):
         """-> (adres voor LAV of None bij mislukt/afgebroken, zit er beeld in?)"""
         self.close()
-        if not re.match(r"https?://", url, re.I):
+        web = re.match(r"https?://", url, re.I)
+        if not web and not url.lower().endswith((".mkv", ".webm")):
             return url, True
         self.n += 1
         port = self.srv.server_address[1]
         path = url.split("?")[0].lower()
         ext = path.rsplit(".", 1)[-1]
-        if re.search(r"/(movie|series|timeshift)/", path) or ext in ("mp4", "mkv", "avi", "mov", "m4v", "webm"):
-            self.item = Film(url, ua, self.log)
+        if not web or re.search(r"/(movie|series|timeshift)/", path) or ext in ("mp4", "mkv", "avi", "mov", "m4v", "webm"):
+            self.item = Film(url, ua, self.log, subs)
             return f"http://127.0.0.1:{port}/{self.n}.{ext if len(ext) < 5 else 'ts'}", True
         if ext in ("m3u8", "mpd"):
             return url, True

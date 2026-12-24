@@ -1,0 +1,449 @@
+"""Ondertitels voor ZoomTV DS.
+
+- MkvSubs (speler-proces): vist tekst-ondertitels uit een mkv terwijl de film door het doorgeefluik naar LAV gaat.
+  Geen extra verbinding met de provider nodig. Beeld-ondertitels (PGS/VobSub) worden (nog) niet getoond.
+- parse_file: losse .srt/.vtt/.ass-bestanden (o.a. van OpenSubtitles).
+- SubStore / make_layer (venster-proces): sporen, keuze, timing, en het tekenen over het beeld."""
+import bisect
+import os
+import re
+import threading
+import zlib
+
+NL = ("nl", "nld", "dut")
+
+
+# ---------------------------------------------------------------- tekst opschonen
+def clean(text, ass=False):
+    """-> (tekst, bovenaan?). Opmaakcodes eruit; <i> aan het begin van een regel blijft staan als \\x01."""
+    if ass:
+        text = text.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+    top = bool(re.search(r"\{[^}]*\\an[789]", text))
+    text = re.sub(r"\{\\i1[^}]*\}", "\x01", text)
+    text = re.sub(r"\{[^}]*\\[^}]*\}", "", text)
+    text = re.sub(r"<\s*i\s*>", "\x01", text, flags=re.I)
+    text = re.sub(r"</?\s*(i|b|u|s|c|v|font|ruby|rt)\b[^>]*>", "", text, flags=re.I)
+    for a, b in (("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&quot;", '"')):
+        text = text.replace(a, b)
+    lines, it = [], False
+    for ln in text.replace("\r", "").split("\n"):
+        it = it or "\x01" in ln
+        ln = ln.replace("\x01", "").strip()
+        if ln:
+            lines.append(("\x01" if it else "") + ln)
+    return "\n".join(lines), top
+
+
+# ---------------------------------------------------------------- mkv
+def _vint(b, i, keep=False):
+    """-> (waarde, volgende positie); None als er te weinig bytes zijn; waarde -1 = onbekende lengte."""
+    if i >= len(b):
+        return None
+    f = b[i]
+    n = 1
+    while n <= 8 and not f & (0x100 >> n):
+        n += 1
+    if n > 8:
+        return -2, i + 1
+    if i + n > len(b):
+        return None
+    v = int.from_bytes(b[i:i + n], "big")
+    if not keep:
+        v &= (1 << 7 * n) - 1
+        if v == (1 << 7 * n) - 1:
+            v = -1
+    return v, i + n
+
+
+def _kids(b):
+    i = 0
+    while i < len(b):
+        a = _vint(b, i, True)
+        s = a and _vint(b, a[1])
+        if not s or s[0] < 0:
+            return
+        yield a[0], b[s[1]:s[1] + s[0]]
+        i = s[1] + s[0]
+
+
+def _uint(b):
+    return int.from_bytes(b, "big")
+
+
+EBML, SEGMENT, INFO, TRACKS, CLUSTER = 0x1A45DFA3, 0x18538067, 0x1549A966, 0x1654AE6B, 0x1F43B675
+SKIP = {0x114D9B74, 0x1C53BB6B, 0x1941A469, 0x1043A770, 0x1254C367, 0xEC, 0xBF}        # inhoud, index, bijlagen, ...
+IN_CLUSTER = {0xE7, 0xA3, 0xA0, 0xA7, 0xAB, 0xEC, 0xBF, 0x5854}
+TEXT = {"S_TEXT/UTF8": 0, "S_TEXT/ASCII": 0, "S_TEXT/WEBVTT": 0, "S_TEXT/ASS": 1, "S_TEXT/SSA": 1, "S_ASS": 1, "S_SSA": 1}
+
+
+class MkvSubs:
+    """Gegevens per film; reader() geeft per verzoek (= doorlopend stuk van het bestand) een lezer."""
+
+    def __init__(self, on_tracks, on_cues, log):
+        self.on_tracks, self.on_cues, self.log = on_tracks, on_cues, log
+        self.is_mkv, self.scale, self.tracks, self.seen, self.told = None, 1000000, {}, set(), False
+
+    def reader(self, start):
+        return _MkvReader(self, start)
+
+    def parse_tracks(self, data):
+        if self.told:
+            return
+        self.told = True
+        out, img = [], 0
+        for cid, e in _kids(data):
+            if cid != 0xAE:
+                continue
+            f = {}
+            for k, v in _kids(e):
+                f.setdefault(k, v)
+            if _uint(f.get(0x83, b"")) != 0x11:
+                continue
+            codec = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")
+            if codec not in TEXT:
+                img += 1
+                continue
+            comp = None
+            for k, v in _kids(f.get(0x6D80, b"")):
+                for k2, v2 in _kids(v):
+                    if k2 == 0x5034:
+                        c = dict(_kids(v2))
+                        comp = (_uint(c.get(0x4254, b"\0")), c.get(0x4255, b""))
+            lang = f.get(0x22B59D, b"").decode("ascii", "replace").split("-")[0] or \
+                f.get(0x22B59C, b"eng").rstrip(b"\0").decode("ascii", "replace")
+            num = _uint(f.get(0xD7, b"\0"))
+            self.tracks[num] = (TEXT[codec], comp)
+            out.append({"num": num, "lang": lang, "title": f.get(0x536E, b"").rstrip(b"\0").decode("utf-8", "replace"),
+                        "forced": bool(_uint(f.get(0x55AA, b"\0")))})
+        self.log(f"DS: ondertitels in de film: {len(out)} met tekst, {img} als beeld (niet ondersteund)")
+        self.on_tracks(out)
+
+    def block(self, data, ctime, dur, cues):
+        t = _vint(data, 0)
+        if not t or t[0] not in self.tracks or len(data) < t[1] + 3:
+            return
+        kind, comp = self.tracks[t[0]]
+        rel = int.from_bytes(data[t[1]:t[1] + 2], "big", signed=True)
+        body = bytes(data[t[1] + 3:])
+        if comp:
+            body = zlib.decompress(body) if comp[0] == 0 else comp[1] + body if comp[0] == 3 else body
+        start = (ctime + rel) * self.scale / 1e9
+        if (t[0], round(start, 3), body) in self.seen:
+            return
+        self.seen.add((t[0], round(start, 3), body))
+        text = body.rstrip(b"\0").decode("utf-8", "replace")
+        if kind:
+            parts = text.split(",", 8)
+            text = parts[8] if len(parts) == 9 else ""
+        text, top = clean(text, bool(kind))
+        if text:
+            cues.append([t[0], round(start, 3), round(start + (dur * self.scale / 1e9 if dur else 4.0), 3), text, top])
+
+
+class _MkvReader:
+    def __init__(self, ctx, start):
+        self.c, self.buf, self.skip, self.ctime = ctx, bytearray(), 0, 0
+        self.sync = start == 0                       # vanaf het begin weten we waar we zijn, anders cluster zoeken
+        self.first, self.dead = start == 0, False
+
+    def feed(self, data):
+        if self.dead or (self.c.is_mkv is False):
+            return
+        try:
+            self._feed(data)
+        except Exception as e:
+            self.dead = True
+            self.c.log(f"DS: ondertitels uitlezen gestopt ({e!r})")
+
+    def _feed(self, data):
+        c = self.c
+        if self.skip >= len(data) and not self.buf:
+            self.skip -= len(data)
+            return
+        b = self.buf
+        b += data
+        if self.first and len(b) >= 4:
+            self.first = False
+            c.is_mkv = b[:4] == b"\x1a\x45\xdf\xa3"
+            if not c.is_mkv:
+                return
+        cues, i = [], min(self.skip, len(b))
+        self.skip -= i
+        while self.skip == 0 and i < len(b):
+            if not self.sync:
+                j = b.find(b"\x1f\x43\xb6\x75", i)
+                if j < 0:
+                    i = max(i, len(b) - 3)
+                    break
+                i, self.sync = j, True
+            a = _vint(b, i, True)
+            s = a and _vint(b, a[1])
+            if not s:
+                break
+            eid, (size, p) = a[0], s
+            if eid in (SEGMENT, CLUSTER):
+                i = p                                 # naar binnen
+                continue
+            known = eid in (EBML, INFO, TRACKS) or eid in SKIP or eid in IN_CLUSTER
+            if not known or size < 0:
+                self.sync = False                     # spoor kwijt: volgende cluster zoeken
+                i += 1
+                continue
+            want = eid in (INFO, TRACKS, 0xE7) or eid in (0xA0, 0xA3) and size < 65536 and c.tracks
+            if want:
+                if p + size > len(b):
+                    break                             # wachten op de rest
+                e = bytes(b[p:p + size])
+                if eid == 0xE7:
+                    self.ctime = _uint(e)
+                elif eid == INFO:
+                    c.scale = _uint(dict(_kids(e)).get(0x2AD7B1, b"")) or 1000000
+                elif eid == TRACKS:
+                    c.parse_tracks(e)
+                elif eid == 0xA3:
+                    c.block(e, self.ctime, 0, cues)
+                else:
+                    g = dict(_kids(e))
+                    if 0xA1 in g:
+                        c.block(g[0xA1], self.ctime, _uint(g.get(0x9B, b"")), cues)
+                i = p + size
+            else:
+                i = p + size
+                if i > len(b):
+                    self.skip, i = i - len(b), len(b)
+        del b[:i]
+        if cues:
+            c.on_cues(cues)
+
+
+# ---------------------------------------------------------------- losse bestanden
+def _t(s):
+    p = s.strip().replace(",", ".").split(":")
+    return sum(float(x) * 60 ** n for n, x in enumerate(reversed(p)))
+
+
+def parse_file(path):
+    raw = open(path, "rb").read()
+    for enc in (("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1252", "latin-1")):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            pass
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    out = []
+    if "[Events]" in text:
+        for ln in text.split("[Events]", 1)[1].split("\n"):
+            if ln.startswith("Dialogue:"):
+                f = ln[9:].split(",", 9)
+                if len(f) == 10:
+                    t, top = clean(f[9], True)
+                    if t:
+                        out.append((_t(f[1]), _t(f[2]), t, top))
+    else:
+        tm = r"((?:\d+:)?\d+:\d+[.,]\d+)"
+        marks = list(re.finditer(r"^[ \t]*" + tm + r"[ \t]*-->[ \t]*" + tm + r".*$", text, re.M))
+        for n, m in enumerate(marks):
+            body = text[m.end():marks[n + 1].start() if n + 1 < len(marks) else len(text)]
+            if n + 1 < len(marks):                       # volgnummer (srt) of naam (vtt) van de volgende regel eraf
+                body = re.sub(r"\n[ \t]*\n[^\n]*\n?\Z", "", body)
+            t, top = clean(body)
+            if t:
+                out.append((_t(m[1]), _t(m[2]), t, top))
+    return sorted(out)
+
+
+# ---------------------------------------------------------------- sporen en keuze (venster-proces)
+class SubStore:
+    def __init__(self, auto_nl=lambda: True):
+        self.lock, self.auto_nl = threading.Lock(), auto_nl
+        self.reset(0)
+
+    def reset(self, seq):
+        with self.lock:
+            self.seq, self.tracks, self.cues, self.sid, self.manual, self.delay = seq, [], {}, None, False, 0.0
+
+    def add_tracks(self, seq, tl):
+        with self.lock:
+            if seq != self.seq:
+                return
+            for t in tl:
+                self._add(t["lang"], t["title"], t["num"], False)
+            if self.sid is None and not self.manual and self.auto_nl():
+                nl = [t for t in self.tracks if t["lang"].lower() in NL]
+                full = [t for t in nl if not re.search(r"forced|geforceerd|sdh", t["title"] or "", re.I)]
+                if nl:
+                    self.sid = (full or nl)[0]["id"]
+
+    def _add(self, lang, title, num, ext):
+        tid = len(self.tracks) + 1
+        self.tracks.append({"id": tid, "type": "sub", "lang": lang, "title": title, "codec": "", "external": ext,
+                            "num": num})
+        self.cues[tid] = []
+        return tid
+
+    def add_cues(self, seq, cues):
+        with self.lock:
+            if seq != self.seq:
+                return
+            ids = {t["num"]: t["id"] for t in self.tracks if not t["external"]}
+            for num, a, b, text, top in cues:
+                if num in ids:
+                    bisect.insort(self.cues[ids[num]], (a, b, text, top))
+
+    def add_file(self, path, title, select=True):
+        cues = parse_file(path)
+        if not cues:
+            raise ValueError("geen ondertitels gevonden in dit bestand")
+        m = re.search(r"\.([a-z]{2,3})\.[a-z]+$", path, re.I)
+        with self.lock:
+            tid = self._add(m[1] if m else "", title or os.path.basename(path), None, True)
+            self.cues[tid] = cues
+            if select:
+                self.sid, self.manual = tid, True
+
+    def choose(self, v):
+        with self.lock:
+            self.manual = True
+            try:
+                v = int(v)
+            except (TypeError, ValueError):
+                v = None
+            self.sid = v if any(t["id"] == v for t in self.tracks) else None
+
+    def cycle(self):
+        ids = [t["id"] for t in self.tracks] + [None]
+        self.choose(ids[(ids.index(self.sid) + 1) % len(ids)])
+
+    def track_list(self):
+        return [{**t, "selected": t["id"] == self.sid} for t in self.tracks]
+
+    def at(self, pos):
+        """-> [(tekst, bovenaan)] op dit moment"""
+        with self.lock:
+            c = self.cues.get(self.sid)
+            if not c or pos is None:
+                return []
+            pos -= self.delay
+            i = bisect.bisect_right(c, (pos, float("inf"), "", False))
+            out = []
+            for a, b, t, top in c[max(0, i - 12):i]:
+                if a <= pos < b and (t, top) not in out:
+                    out.append((t, top))
+            return out
+
+
+# ---------------------------------------------------------------- tekenen
+def make_layer(main):
+    from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
+    from osd import OsdWindow
+
+    class SubLayer(OsdWindow):
+        USE_OSD_OPACITY = False
+
+        def __init__(self, main):
+            super().__init__(main)
+            self._opaque = False
+            self.setAttribute(Qt.WA_TranslucentBackground)
+            self.cur, self.key, self.draw = [], None, []
+            self.t = QTimer(self)
+            self.t.setInterval(50)
+            self.t.timeout.connect(self.tick)
+            self.t.start()
+
+        def tick(self):
+            m = self.main
+            p = m.player
+            if not p or getattr(p, "subs", None) is None:
+                return
+            on = p.subs.sid is not None and not m.video.idle and self.can_show()
+            cur = p.subs.at(p.position()) if on else []
+            if not on:
+                if self.isVisible():
+                    self.hide()
+                self.key = None
+                return
+            if not cur and not self.isVisible():
+                return                                   # pas een venster maken als er echt iets te tonen is
+            vr = self.vrect()
+            bar = 0
+            ctl = getattr(m, "ctl", None)
+            if cur and ctl is not None and ctl.isVisible() and not getattr(ctl, "_hiding", False):
+                g = ctl.geometry()
+                if g.top() > vr.center().y() and g.top() < vr.bottom():
+                    bar = vr.bottom() - g.top()          # balk in beeld: ondertitel erboven
+            o = m.sub_options()
+            key = (repr(cur), vr.getRect(), bar, repr(o))
+            if key == self.key:
+                return
+            self.key = key
+            self.layout_text(cur, vr, bar, o)
+            if not self.isVisible():
+                self.setWindowOpacity(1.0)
+                self.show()
+                for n in ("ctl", "topnav", "overlay", "mini"):     # bediening hoort bovenop te blijven
+                    w = getattr(m, n, None)
+                    if w is not None and w.isVisible():
+                        w.raise_()
+            self.update()
+
+        def layout_text(self, cur, vr, bar, o):
+            """Zelfde maten als mpv: grootte en rand in punten bij een beeldhoogte van 720."""
+            W, H = vr.width(), vr.height()
+            k = H / 720.0
+            f = QFont(o["sub-font"])
+            f.setPixelSize(max(8, round(float(o["sub-font-size"]) * k)))
+            f.setBold(o["sub-bold"] == "yes")
+            fi = QFont(f)
+            fi.setItalic(True)
+            fm = QFontMetricsF(f)
+            lh = fm.height()
+            self.o, self.k, self.draw = o, k, []
+            y = {False: H * float(o["sub-pos"]) / 100 - 22 * k, True: 22 * k}
+            if bar:
+                y[False] = min(y[False], H - bar - 8 * k)
+            for text, top in cur if cur and cur[0][1] else cur[::-1]:
+                rows = []
+                for ln in text.split("\n"):
+                    font = fi if ln.startswith("\x01") else f
+                    row = ""
+                    for w in ln.lstrip("\x01").split(" "):
+                        if row and QFontMetricsF(font).horizontalAdvance(row + " " + w) > W * 0.9:
+                            rows.append((row, font))
+                            row = w
+                        else:
+                            row = (row + " " + w) if row else w
+                    rows.append((row, font))
+                y0 = y[top] if top else y[top] - lh * len(rows)
+                for n, (row, font) in enumerate(rows):
+                    w = QFontMetricsF(font).horizontalAdvance(row)
+                    self.draw.append((row, font, (W - w) / 2, y0 + n * lh, w, lh, fm.ascent()))
+                y[top] = y0 + lh * len(rows) + 4 * k if top else y0 - 4 * k
+            if self.draw:
+                pad = 14 * k
+                t0 = max(0, int(min(d[3] for d in self.draw) - pad))
+                t1 = min(H, int(max(d[3] + d[5] for d in self.draw) + pad))
+                self.y0 = t0
+                self.setGeometry(vr.x(), vr.y() + t0, W, max(1, t1 - t0))
+
+        def _paint(self, p):
+            if not self.draw:
+                return
+            o, k = self.o, self.k
+            p.translate(0, -self.y0)
+            box = o["sub-border-style"] == "opaque-box"
+            size, sh = float(o["sub-border-size"]) * k, float(o["sub-shadow-offset"]) * k
+            if box:
+                for row, font, x, y, w, h, asc in self.draw:
+                    if row:
+                        p.fillRect(QRectF(x - 8 * k, y, w + 16 * k, h + 0.5), QColor(o["sub-back-color"]))
+            for row, font, x, y, w, h, asc in self.draw:
+                path = QPainterPath()
+                path.addText(QPointF(x, y + asc), font, row)
+                if sh and not box:
+                    p.fillPath(path.translated(sh, sh), QColor(0, 0, 0, 200))
+                if size and not box:
+                    p.strokePath(path, QPen(QColor(o["sub-border-color"]), 2 * size, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.fillPath(path, QColor(o["sub-color"]))
+    return SubLayer(main)

@@ -334,6 +334,8 @@ class _Graph:
                 break
             if p.QueryDirection() != PINDIR_OUTPUT:
                 continue
+            if p.QueryId().lower().startswith("sub"):
+                continue                                 # ondertitels tekenen we zelf (dssubs.py)
             ok = True
             try:
                 g.Render(p)
@@ -590,7 +592,7 @@ class _Graph:
             text = name.value or ""
             if name.value is not None:
                 ctypes.windll.ole32.CoTaskMemFree(ctypes.cast(name, c_void_p))
-            kind = {"V": "video", "A": "audio", "S": "sub"}.get(text[:1]) if text[1:2] == ":" else None
+            kind = {"V": "video", "A": "audio"}.get(text[:1]) if text[1:2] == ":" else None
             if kind is None:
                 continue                                  # bv. 'edities' of de splitter-groep zelf
             ids[kind] += 1
@@ -656,7 +658,7 @@ class _Engine:
                 # dat het mislukt is en begint het opnieuw - en dat steeds weer (fouten.log 24-12: 'komt niet op gang').
                 self.set(**{"idle-active": False, "core-idle": True, "ds-opening": True})
                 self.flush()
-                self.open(job[1], job[2] if len(job) > 2 else None)
+                self.open(*job[1:4])
                 self.set(**{"ds-opening": False})
         elif kind == "renderer":
             if job[1] in RENDERERS and job[1] != self.renderer:
@@ -693,12 +695,15 @@ class _Engine:
         self.g.cmd.SendCommandInt(b"keyPress", vk | (0x100 << 8 if ctrl else 0))    # bytes: toets, shift, ctrl, alt
         self.log("DS: toets naar madVR gestuurd")
 
-    def open(self, url, ua=None):
-        self._cur = (url, ua)
+    def open(self, url, ua=None, seq=0):
+        self._cur = (url, ua, seq)
         self.set(**{"idle-active": False, "core-idle": True, "eof-reached": False})
         for attempt in range(2):
             t0 = time.time()
-            local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort)
+            import dssubs
+            subs = dssubs.MkvSubs(lambda tl: self.send({"subtracks": [seq, tl]}),
+                                  lambda c: self.send({"cues": [seq, c]}), self.log)
+            local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort, subs)
             try:
                 if local is None:
                     raise RuntimeError("overgeslagen" if self.abort() else "geen stream")
@@ -756,8 +761,8 @@ class _Engine:
                     g.ms.SetRate(sp)
             except Exception:
                 pass
-        elif name in ("aid", "sid", "vid") and g is not None:
-            kind = {"aid": "audio", "sid": "sub", "vid": "video"}[name]
+        elif name in ("aid", "vid") and g is not None:
+            kind = {"aid": "audio", "vid": "video"}[name]
             try:
                 tid = int(value)
             except (TypeError, ValueError):
@@ -808,7 +813,7 @@ class _Engine:
         if g is None:
             return
         tl = g.tracks()
-        sel = {k: next((t["id"] for t in tl if t["type"] == k and t["selected"]), None) for k in ("video", "audio", "sub")}
+        sel = {k: next((t["id"] for t in tl if t["type"] == k and t["selected"]), None) for k in ("video", "audio")}
         vp, fps = None, None
         try:
             w, h = g.video_size()
@@ -823,7 +828,7 @@ class _Engine:
                 pass
         vname = next((t["title"] for t in tl if t["type"] == "video" and t["selected"]), "")
         aname = next((t["title"] for t in tl if t["type"] == "audio" and t["selected"]), "")
-        self.set(**{"track-list": tl, "vid": sel["video"], "aid": sel["audio"], "sid": sel["sub"] or False,
+        self.set(**{"track-list": tl, "vid": sel["video"], "aid": sel["audio"],
                     "video-params": vp, "audio-params": {"codec": aname} if aname else None, "container-fps": fps,
                     "video-codec-name": vname.split("(")[-1].split(",")[0].strip() if "(" in vname else None,
                     "audio-codec-name": aname.split("(")[-1].split(",")[0].strip() if "(" in aname else None})
@@ -1003,6 +1008,8 @@ class DSPlayer:
         self._proc = None
         self._host_cmd = None
         self._zoom = dict(ZOOM0)
+        import dssubs
+        self.subs, self._seq, self._pos_t = dssubs.SubStore(), 0, 0.0
         self._renderer = renderer if renderer in RENDERERS else "madvr"
         self._hwnd = int(video_widget.winId())
         self._size = (0, 0, 1, 1)
@@ -1050,6 +1057,12 @@ class DSPlayer:
             if "state" in d:
                 with self._lock:
                     self._cache.update(d["state"])
+                    if "time-pos" in d["state"]:
+                        self._pos_t = time.time()
+            elif "subtracks" in d:
+                self.subs.add_tracks(*d["subtracks"])
+            elif "cues" in d:
+                self.subs.add_cues(*d["cues"])
             elif "log" in d:
                 self.log(d["log"])
         self.log(f"DS: speler-proces gestopt (code {proc.poll()})")
@@ -1078,13 +1091,32 @@ class DSPlayer:
     def __bool__(self):
         return True
 
+    def position(self):
+        """Afspeelpositie, vloeiend tussen de meldingen (5x per seconde) in."""
+        with self._lock:
+            c = self._cache
+            pos = c.get("time-pos")
+            if pos is None or c.get("pause") or c.get("core-idle"):
+                return pos
+            return pos + min(0.6, time.time() - self._pos_t) * float(c.get("speed") or 1)
+
+    def _sub_value(self, name):
+        if name == "track-list":
+            with self._lock:
+                return (self._cache.get("track-list") or []) + self.subs.track_list()
+        return self.subs.delay if name == "sub-delay" else self.subs.sid or False
+
     def cached(self, name):
+        if name in ("track-list", "sid", "sub-delay"):
+            return True, self._sub_value(name)
         with self._lock:
             if name in self._cache:
                 return True, self._cache[name]
         return False, None
 
     def _get_property(self, name, *a):
+        if name in ("track-list", "sid", "sub-delay"):
+            return self._sub_value(name)
         with self._lock:
             return self._cache.get(name)
 
@@ -1130,14 +1162,36 @@ class DSPlayer:
     def madvr_key(self, vk, ctrl=False):
         self._send(["madvr-key", int(vk), bool(ctrl)])
 
+    def _sub_files(self, url):
+        """Bestand op de pc: 'Film.srt' of 'Film.nl.srt' ernaast vanzelf erbij."""
+        if "://" in url or not os.path.isfile(url):
+            return
+        base = os.path.splitext(os.path.basename(url))[0].lower()
+        try:
+            for n in sorted(os.listdir(os.path.dirname(url) or ".")):
+                if n.lower().startswith(base) and n.lower().endswith((".srt", ".vtt", ".ass", ".ssa")):
+                    nl = any(x in n.lower() for x in (".nl.", ".nld.", ".dut."))
+                    self.subs.add_file(os.path.join(os.path.dirname(url), n), n, nl and self.subs.auto_nl())
+        except (OSError, ValueError) as e:
+            self.log(f"DS: ondertitelbestand: {e}")
+
     def play(self, url):
         with self._lock:
             self._cache.update({"ds-opening": True, "time-pos": None, "duration": None, "idle-active": False, "eof-reached": False,
                                 "core-idle": True, "track-list": [], "video-params": None, "audio-params": None})
-        self._send(["load", url, self._opts.get("user-agent")])
+        self._seq += 1
+        self.subs.reset(self._seq)
+        self._sub_files(url)
+        self._send(["load", url, self._opts.get("user-agent"), self._seq])
 
     def command(self, *args):
         a = [str(x) for x in args]
+        if a[:1] == ["sub-add"]:
+            self.subs.add_file(a[1], a[3] if len(a) > 3 else "", a[2:3] != ["auto"])
+            return
+        if a[:2] == ["cycle", "sid"]:
+            self.subs.cycle()
+            return
         if a and a[0] == "stop":
             with self._lock:
                 self._cache.update({"idle-active": True, "time-pos": None})
@@ -1146,6 +1200,8 @@ class DSPlayer:
     command_async = command
 
     def __getitem__(self, name):
+        if name in ("track-list", "sid", "sub-delay"):
+            return self._sub_value(name)
         with self._lock:
             if name in self._cache:
                 return self._cache[name]
@@ -1155,6 +1211,12 @@ class DSPlayer:
 
     def __setitem__(self, name, value):
         self._opts[name] = value
+        if name == "sid":
+            self.subs.choose(value)
+            return
+        if name == "sub-delay":
+            self.subs.delay = float(value)
+            return
         if name in ("video-zoom", "video-pan-x", "video-pan-y"):
             self.set_zoom(**{name: max(-2.0, min(3.0, float(value)))})
         if name in ("pause", "volume", "mute", "speed", "aid", "sid", "vid"):

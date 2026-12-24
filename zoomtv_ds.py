@@ -62,6 +62,9 @@ def init_player(self):
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
     ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart =====")
     self.player = dsengine.DSPlayer(self.video, ds_log, self.s.get("ds_renderer") or "madvr")
+    self.player.subs.auto_nl = lambda: bool(self.s.get("sub_auto_nl", True))
+    import dssubs
+    self._sub_layer = dssubs.make_layer(self)
     self.player.warm(self.s.get("xt_server"))
     self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
     try:

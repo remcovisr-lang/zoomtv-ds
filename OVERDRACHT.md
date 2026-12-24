@@ -70,6 +70,14 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - Ctrl+J: ook IMadVRCommand keyPress heeft geen effect; `madvr_info.bat` blijft de manier.
 - Nog niet: 'Zwarte balken weg (auto)'.
 
+## Ondertitels (24-12-2026)
+- `dssubs.py`. Tekstsporen uit mkv: MkvSubs kijkt in tsrelay.Film mee met de bytes die naar LAV gaan (geen extra verbinding),
+  en stuurt sporen/regels naar het venster-proces (SubStore). Lokale mkv's gaan daarom ook door het doorgeefluik.
+- Getekend door een eigen Qt-laag (make_layer) met ZoomTV's `sub_options()`; los van Superzoom en weergave.
+- Losse bestanden (.srt/.vtt/.ass) en OpenSubtitles via dezelfde "sub-add"; timing en taalkeuze zoals in ZoomTV.
+- Niet: beeld-ondertitels (PGS/VobSub), DVB/teletekst bij live tv, tekstsporen in mp4.
+- `start_ondertiteltest.bat` -> `subtest.log`.
+
 ## Plan
 1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.
    Let op: madVR's exclusieve modus uitzetten als de OSD verdwijnt in volledig beeld.
