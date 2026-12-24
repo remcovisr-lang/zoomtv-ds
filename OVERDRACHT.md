@@ -144,6 +144,6 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 ## Eerstvolgende punten
 - Zwarte balken: 17:33 werden donkere beelden/logo's voor balken aangezien (20% weggesneden). Nu `find_bars` + `BarWatch`:
   alleen symmetrisch, direct ernaast breed beeld, twee keer gezien, max 14%/19%; alle drie de kleuren tellen. 12 nagemaakte
-  gevallen goed op Linux; gebruiker moet het nog bevestigen.
+  gevallen goed op Linux; 17:46-17:50 bij 4 films geen onterechte uitsnede (die films hebben zelf geen balken: 3840x1600).
 - Beeld-in-beeld; installer met eigen AppId en map (nooit die van ZoomTV overschrijven).
 - Beeld-ondertitels (PGS/DVB), teletekst. DNS duurt soms 11 s (PrivadoVPN? niet bewezen).

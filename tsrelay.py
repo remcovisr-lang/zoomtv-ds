@@ -601,7 +601,7 @@ class Film:
                 h.send_error(502)
                 return
             self.cur = r
-            if self.n <= 12:
+            if self.n <= 12 or time.time() - t0 > 1.5:
                 self.log(f"DS: film: verzoek {self.n} ({h.headers.get('Range') or 'alles'}) -> {r.status} "
                          f"in {time.time() - t0:.1f} s")
         try:

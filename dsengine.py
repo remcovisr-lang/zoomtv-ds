@@ -1201,10 +1201,13 @@ class _Engine:
                 target = cur + val
             target = max(0.0, min(target, dur - 1 if dur else target))
             pos = c_longlong(int(target * 1e7))
+            t0 = time.time()
             try:
                 g.ms.SetPositions(byref(pos), AM_SEEKING_AbsolutePositioning, None, AM_SEEKING_NoPositioning)
                 self.set(**{"time-pos": target})
                 self._last_pos, self._last_pos_t = target, time.time()
+                if time.time() - t0 > 1:
+                    self.log(f"DS: springen naar {target:.0f} s duurde {time.time() - t0:.1f} s")
             except Exception as e:
                 self.log(f"DS: springen mislukt ({e})")
 
@@ -1290,6 +1293,7 @@ class _Engine:
             except Exception:
                 pass
         now = time.time()
+        self.set(**{"ds-beat": int(now)})               # zo ziet ZoomTV of de speler nog bezig is (bv. met springen)
         paused = bool(self.state.get("pause"))
         if pos is not None and pos != self._last_pos:
             self._last_pos, self._last_pos_t = pos, now

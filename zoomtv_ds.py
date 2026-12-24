@@ -133,6 +133,19 @@ def _vod_watchdog(self, v, pos, idle):
 
 
 M._vod_watchdog = _vod_watchdog
+_orig_nudge = M._vod_nudge
+
+
+def _vod_nudge(self, v, pos, now):
+    """Speler nog bezig met springen (geen teken van leven)? Dan geen extra sprong erbovenop: dat maakt het alleen trager."""
+    beat = self.prop("ds-beat")
+    if v.get("running") and beat and 2 < now - beat < 20:
+        v["moved"] = now
+        return False
+    return _orig_nudge(self, v, pos, now)
+
+
+M._vod_nudge = _vod_nudge
 
 
 def _update_superzoom(self):
