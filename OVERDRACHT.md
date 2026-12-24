@@ -191,3 +191,5 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Sluiten: altijd eerst het speler-proces, dan pas het venster (anders 20 s vast: venster en madVR wachten op elkaar).
 - 1.1.1 (24-12, 19:55): uitklaplijsten in het tweede beeld waren wit met onleesbare tekst (stijl `QListView transparent` + licht palet). Eigen stijl voor
   de uitklapvensters en `_dark_palette(app)`: donkere basiskleuren voor alles zonder eigen stijl. Gebruiker: twee providers tegelijk werkt.
+- 1.1.2 (24-12, 20:05): tweede beeld begint bewust stil (keuze gebruiker) met grote, aanklikbare melding "Geluid uit, druk op M". Gebruiker meldde
+  "geen geluid op 2de scherm"; of het geluid na M echt hoorbaar is, is nog niet bevestigd.

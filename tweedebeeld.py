@@ -116,6 +116,9 @@ class SecondWindow(QWidget):
         lay.setObjectName("Laag2")
         style = (f"""
             #Paneel2 {{ background:{T.OSD_SOLID}; border:1px solid {T.LINE}; }}
+            #Melding2 {{ background:{T.OSD_SOLID}; border:2px solid {T.ACCENT}; border-radius:12px; color:white;
+                         font-size:14pt; font-weight:bold; padding:10px 20px; }}
+            #Melding2:hover {{ background:white; color:black; }}
             #Balk2 {{ background:{T.OSD_SOLID}; border:1px solid {T.LINE}; border-radius:10px; }}
             QLabel {{ color:{T.TEXT}; background:transparent; }}
             QToolButton {{ background:transparent; border:none; color:white; font-size:11pt; padding:3px 8px; border-radius:6px; }}
@@ -156,6 +159,16 @@ class SecondWindow(QWidget):
         self.scr_b = knop("⇥", "Naar het andere scherm", self.other_screen)
         knop("×", "Tweede beeld sluiten", self.close)
 
+        # begint stil: dat duidelijk zeggen, en de melding zelf is ook de knop
+        self.hint = QToolButton(lay)
+        self.hint.setObjectName("Melding2")
+        self.hint.setCursor(Qt.PointingHandCursor)
+        self.hint.setFocusPolicy(Qt.NoFocus)
+        self.hint.clicked.connect(lambda *_: self.toggle_sound())
+        self.hint.hide()
+        self.hinted = False
+        self.hint_t = QTimer(self, singleShot=True)
+        self.hint_t.timeout.connect(self.hint.hide)
         # eigen venstertje: mag groter zijn dan het kleine beeld
         pn = self.panel = QFrame(self, Qt.Tool | Qt.FramelessWindowHint)
         pn.setObjectName("Paneel2")
@@ -271,6 +284,20 @@ class SecondWindow(QWidget):
         bh = self.bar.sizeHint().height()
         self.bar.setGeometry((w - bw) // 2, h - bh - (6 if small else 24), bw, bh)
         self._place_panel()
+        self._place_hint()
+
+    def _place_hint(self):
+        s = self.hint.sizeHint()
+        w = min(s.width(), self.width() - 12)
+        self.hint.setGeometry((self.width() - w) // 2, max(6, self.height() // 8), w, s.height())
+
+    def tell(self, text, ms):
+        """Grote melding bovenin het beeld"""
+        self.hint.setText(text)
+        self._place_hint()
+        self.hint.show()
+        self.hint.raise_()
+        self.hint_t.start(ms)
 
     def _place_panel(self):
         a, g, pw = self.screen().availableGeometry(), self.geometry(), 400
@@ -501,7 +528,12 @@ class SecondWindow(QWidget):
         self.cur, self.want, self.fails, self.bad_since = c, True, 0, 0.0
         self._start()
         self.hide_panel()
+        self.layer.activateWindow()                  # anders gaat M naar het grote beeld
+        self.layer.setFocus()
         self._mark()
+        if not self.sound() and not self.hinted:
+            self.hinted = True
+            self.tell("🔇  Geluid uit, druk op M", 10000)
 
     def _start(self):
         c, p = self.cur, self._ensure()
@@ -576,6 +608,8 @@ class SecondWindow(QWidget):
         if self.player is not None:
             self.player["mute"] = not on
         self.snd.setText("🔊" if on else "🔇")
+        self.hinted = True
+        self.tell("🔊  Geluid aan" if on else "🔇  Geluid uit, druk op M", 1500 if on else 4000)
         self.wake()
 
     def _volume(self, v):
