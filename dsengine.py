@@ -159,6 +159,7 @@ class _Graph:
     """Eén geopende stream/film (leeft alleen in de speler-thread)."""
 
     def __init__(self, url, owner, size, log):
+        self.owner = owner
         X = _com()
         cc = X["comtypes"]
         self.log = log
@@ -178,16 +179,20 @@ class _Graph:
             if f is not None:
                 g.AddFilter(f, name)
         en = src.EnumPins()
+        self.pins = []
         while True:
             p, n = en.Next(1)
             if not n:
                 break
             if p.QueryDirection() != PINDIR_OUTPUT:
                 continue
+            ok = True
             try:
                 g.Render(p)
             except Exception as e:
+                ok = False
                 log(f"DS: uitgang {p.QueryId()} niet aangesloten ({e})")
+            self.pins.append(f"{p.QueryId()}={'ja' if ok else 'nee'}")
         self.graph, self.src = g, src
         q = X["quartz"]
         self.mc = g.QueryInterface(q.IMediaControl)
@@ -221,7 +226,44 @@ class _Graph:
         except Exception:
             caps = 0
         self.seekable = bool(caps & AM_SEEKING_CanSeekAbsolute)
-        log(f"DS: geopend in {self.open_s:.1f} s, filters: {' | '.join(self.filter_names())}")
+        log(f"DS: geopend in {self.open_s:.1f} s, uitgangen: {', '.join(self.pins)}, filters: {' | '.join(self.filter_names())}")
+        self.diag("na openen")
+
+    def diag(self, when):
+        """Waar staat het madVR-venster? (voor 'geen beeld'-gevallen)"""
+        try:
+            user32 = ctypes.windll.user32
+            parts = []
+            if self.vw is not None:
+                try:
+                    parts.append(f"vw {self.vw.GetWindowPosition()} zichtbaar={self.vw.Visible}")
+                except Exception as e:
+                    parts.append(f"vw ? ({e})")
+            if self.bv is not None:
+                try:
+                    parts.append(f"bron {self.bv.SourceWidth}x{self.bv.SourceHeight}")
+                except Exception:
+                    parts.append("bron ?")
+            WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+            pid = os.getpid()
+
+            class RECT(Structure):
+                _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
+
+            def cb(h, _):
+                p = DWORD()
+                user32.GetWindowThreadProcessId(ctypes.c_void_p(h), byref(p))
+                if p.value == pid:
+                    r = RECT()
+                    user32.GetWindowRect(ctypes.c_void_p(h), byref(r))
+                    cls = ctypes.create_unicode_buffer(64)
+                    user32.GetClassNameW(ctypes.c_void_p(h), cls, 64)
+                    parts.append(f"venster {cls.value} {r.r - r.l}x{r.b - r.t} zichtbaar={bool(user32.IsWindowVisible(ctypes.c_void_p(h)))}")
+                return True
+            user32.EnumChildWindows(ctypes.c_void_p(self.owner), WNDENUMPROC(cb), None)
+            self.log(f"DS: {when}: " + " · ".join(parts))
+        except Exception as e:
+            self.log(f"DS: diag mislukt ({e})")
 
     def _make(self, clsid, name, required=False):
         X = _com()
@@ -414,6 +456,9 @@ class _Engine:
         self.apply("volume", self.state.get("volume", 100))
         self.g.mc.Run()
         self.set(**{"seekable": self.g.seekable, "pause": False})
+        g = self.g
+        threading.Timer(3.0, lambda: self.send({"diag": 1})).start() if False else None
+        self._diag_at = time.time() + 3
         self._last_pos, self._last_pos_t = None, time.time()
         self.refresh_tracks()
         if self.opts.get("pause") in (True, "yes", "True"):
@@ -563,6 +608,9 @@ class _Engine:
             self._last_pos, self._last_pos_t = pos, now
         stalled = not paused and pos is not None and now - self._last_pos_t > 1.5
         self.set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled, "paused-for-cache": stalled})
+        if getattr(self, "_diag_at", 0) and now > self._diag_at:
+            self._diag_at = 0
+            g.diag(f"3 s na start (venster {self.size})")
         if not self.state.get("track-list") or now - self._tracks_t > 5:
             self._tracks_t = now
             self.refresh_tracks()
