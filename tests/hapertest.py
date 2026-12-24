@@ -14,7 +14,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer                    # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
 
 F = open(os.path.join(HERE, "hapertest.log"), "w", encoding="utf-8", buffering=1)
-DATA = open(os.path.join(HERE, "tests", "klok.ts"), "rb").read()
+DATA = open(os.path.join(HERE, "tests", "teller.ts"), "rb").read()
 
 
 def log(t):
@@ -26,15 +26,15 @@ class S(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        """2 s voorsprong, na 6 s een hik van 4 s, daarna weer op normale snelheid (de achterstand wordt nooit ingehaald)."""
+        """Levert in stoten van 1 s met 3 s voorsprong; na 6 s een hik van 4 s die nooit ingehaald wordt."""
         self.send_response(200)
         self.end_headers()
         n, t0 = 0, time.time()
         try:
             while n < len(DATA):
                 t = time.time() - t0
-                t = t if t < 6 else max(6, t - 4)
-                m = min(len(DATA), int((t + 2) * len(DATA) / 90) // 188 * 188)
+                t = int(t) if t < 6 else max(5, int(t - 4))
+                m = min(len(DATA), int((t + 3) * len(DATA) / 45) // 188 * 188)
                 self.wfile.write(DATA[n:m])
                 n = m
                 time.sleep(0.02)
@@ -58,21 +58,27 @@ def main():
     bad = [0]
 
     def smooth(name, want, secs=6.0):
-        """Hoeveel verschillende beelden per seconde, en de langste stilstand"""
+        """Het beeld toont zijn eigen nummer als 8 vakken: hoeveel beelden per seconde kwamen er echt langs, en hoe lang stond het stil?"""
         pt = w.mapToGlobal(QPoint(0, 0)) - w.screen().geometry().topLeft()
-        t0, last, n, still, worst = time.time(), None, 0, time.time(), 0.0
+        t0, last, still, gaps, seen = time.time(), None, time.time(), [], 0
         while time.time() - t0 < secs:
             app.processEvents()
-            im = bytes(w.screen().grabWindow(0, pt.x() + 700, pt.y() + 20, 200, 60).toImage().constBits())
+            im = w.screen().grabWindow(0, pt.x(), pt.y() + 208, 960, 4).toImage()
+            k = im.width() / 8
+            num = sum((im.pixelColor(int((i + 0.5) * k), im.height() // 2).lightness() > 128) << i for i in range(8))
             now = time.time()
-            if im != last:
-                n, last, worst, still = n + 1, im, max(worst, now - still), now
-            time.sleep(0.005)
-        worst = max(worst, time.time() - still)
-        ok = want is None or (n / secs > want and worst < 0.3)
+            if num != last:
+                seen += 1
+                gaps.append(now - still)
+                last, still = num, now
+            time.sleep(0.004)
+        gaps.append(time.time() - still)
+        gaps = gaps[1:]
+        slow, total = sum(g > 0.12 for g in gaps), sum(g for g in gaps if g > 0.12)
+        ok = want is None or (seen / secs > want and slow == 0)
         bad[0] += not ok
-        log(f"{'GOED' if ok else 'FOUT'} {name}: {n / secs:.1f} beelden/s, langste stilstand {worst:.2f} s, positie {p.position()}, "
-            f"voorraad {p.cached('demuxer-cache-duration')[1]}")
+        log(f"{'GOED' if ok else 'FOUT'} {name}: {seen / secs:.1f} beelden/s van de 25, {slow}x haperen (samen {total:.1f} s, langste "
+            f"{max(gaps):.2f} s), positie {p.position()}, voorraad {p.cached('demuxer-cache-duration')[1]}")
 
     def play(refill):
         p.set_renderer("madvr")
@@ -81,8 +87,8 @@ def main():
     steps = []
     for refill in ("no", "yes"):
         nm = "met bijvullen" if refill == "yes" else "oud gedrag"
-        steps += [(2500, lambda r=refill: play(r)), (100, lambda n=nm: smooth(n + ", vóór de hik", 18, 2.0)),
-                  (9500, lambda: None), (100, lambda n=nm, r=refill: smooth(n + ", ná de hik", 18 if r == "yes" else None))]
+        steps += [(2500, lambda r=refill: play(r)), (100, lambda n=nm: smooth(n + ", vóór de hik", 23, 2.0)),
+                  (9500, lambda: None), (100, lambda n=nm, r=refill: smooth(n + ", ná de hik", 23 if r == "yes" else None, 10.0))]
     steps += [(100, lambda: log(f"KLAAR, {bad[0]} fout"))]
 
     def nxt(i=0):
