@@ -281,7 +281,12 @@ class Main(QMainWindow):
                         "border-radius:6px; padding:8px 16px; font-size:14px} QPushButton:hover{background:#3a4dbb}")
         self.setCentralWidget(w)
         self.channels, self.idx = [], -1
-        QTimer.singleShot(300, self.load_channels)
+        if "madvrinfo" in sys.argv:           # alleen om de madVR-gegevens aan/uit te zetten
+            self.setWindowTitle("Druk op Ctrl+J om de madVR-gegevens aan of uit te zetten, sluit daarna dit venster")
+            QTimer.singleShot(20000, self.play_test)
+            QTimer.singleShot(40000, self.play_test)
+        else:
+            QTimer.singleShot(300, self.load_channels)
         QTimer.singleShot(800, self.play_test)
 
     def _phys_size(self):
@@ -301,7 +306,7 @@ class Main(QMainWindow):
             self.say(f"Mislukt: {what} ({e})")
 
     def play_test(self):
-        path = os.path.join(HERE, "testvideo.mp4")
+        path = os.path.join(os.path.dirname(HERE), "testvideo.mp4")
         self.run(lambda: self.player.play(path), "testvideo")
 
     def load_channels(self):

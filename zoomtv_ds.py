@@ -203,11 +203,10 @@ def main():
             if e.type() in (QEvent.KeyPress, QEvent.ShortcutOverride) and e.key() == Qt.Key_J \
                     and e.modifiers() & Qt.ControlModifier:
                 if e.type() == QEvent.KeyPress and time.time() > self.busy_until:
-                    self.busy_until = time.time() + 1.5          # de nagebootste toets niet opnieuw doorsturen
+                    self.busy_until = time.time() + 1.5
                     mw = getattr(app, "main_window", None)
-                    if mw is not None and getattr(mw, "player", None) is not None:
-                        mw.player.madvr_key(0x4A, True)
-                        QTimer.singleShot(600, lambda: (mw.activateWindow(), mw.video.setFocus()))
+                    if mw is not None:        # doorsturen naar het speler-proces werkte niet: madVR luistert dan niet
+                        mw.osd("Sluit ZoomTV DS en start madvr_info.bat: daar werkt Ctrl+J", 5000)
                 return True
             return False
     app._madvr_keys = _MadvrKeys()

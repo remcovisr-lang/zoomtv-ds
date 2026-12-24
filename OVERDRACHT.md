@@ -56,6 +56,9 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 
 - Gebruiker (24-12 15:54): beeld en geluid 'lijkt wel ok'. Nog geen uitspraak of madVR echt mooier is dan ZoomTV.
 
+- madVR-gegevens (Ctrl+J): toets doorsturen naar het speler-proces werkt niet. madVR onthoudt de keuze voor alle
+  programma's; `madvr_info.bat` (madVR in hetzelfde proces, proef/dsproef.py) zet het aan/uit.
+
 ## Plan
 1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.
    Let op: madVR's exclusieve modus uitzetten als de OSD verdwijnt in volledig beeld.
