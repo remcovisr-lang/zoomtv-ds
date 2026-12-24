@@ -194,6 +194,7 @@ class _Graph:
                 log(f"DS: uitgang {p.QueryId()} niet aangesloten ({e})")
             self.pins.append(f"{p.QueryId()}={'ja' if ok else 'nee'}")
         self.graph, self.src = g, src
+        self.has_video = any(x.lower().startswith("video") for x in self.pins)
         q = X["quartz"]
         self.mc = g.QueryInterface(q.IMediaControl)
         self.ev = g.QueryInterface(q.IMediaEventEx)
@@ -446,13 +447,21 @@ class _Engine:
 
     def open(self, url):
         self.set(**{"idle-active": False, "core-idle": True, "eof-reached": False})
-        try:
-            self.g = _Graph(url, self.owner, self.size, self.log)
-        except Exception as e:
-            self.log(f"DS: openen mislukt: {e}")
+        for attempt in range(3):
+            try:
+                self.g = _Graph(url, self.owner, self.size, self.log)
+            except Exception as e:
+                self.log(f"DS: openen mislukt: {e}")
+                self.g = None
+                self.set(**{"idle-active": True})
+                return
+            # Bij live tv vond LAV soms alleen het geluid (het beeld zat nog niet in het eerste stukje stream):
+            # dan geluid zonder beeld. Opnieuw openen helpt (diagnose 24-12: 'uitgangen: Audio=ja').
+            if self.g.has_video or attempt == 2:
+                break
+            self.log(f"DS: geen beeldspoor gevonden, opnieuw openen (poging {attempt + 2})")
+            self.g.close()
             self.g = None
-            self.set(**{"idle-active": True})
-            return
         self.apply("volume", self.state.get("volume", 100))
         self.g.mc.Run()
         self.set(**{"seekable": self.g.seekable, "pause": False})
