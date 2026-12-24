@@ -2589,7 +2589,7 @@ class MainWindow(QMainWindow):
             m.addAction("Onderaan zetten", lambda: self.move_fav(c.url, 10 ** 6))
         self.list_submenu(m, c.url)
         if self.want_play and self.current is not None and self.current != i and self.vod is None:
-            m.addAction(ic("zoom"), "Beeld-in-beeld (klein, zonder geluid)", lambda: self.open_pip(i))
+            m.addAction(ic("zoom"), "Openen in tweede beeld", lambda: self.open_pip(i))
         gsel = self.group.currentText()
         if gsel.startswith(self.LIST_KEY) and c.url in (self.find_list(gsel[1:]) or {}).get("urls", []):
             ln = gsel[1:]

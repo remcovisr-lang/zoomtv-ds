@@ -1445,9 +1445,9 @@ class DSPlayer:
     """Vervanger van CachedPlayer (mpv) voor ZoomTV DS. De echte speler draait in een eigen proces (dshost.py);
     deze kant stuurt opdrachten en houdt de laatst gemelde stand bij. Lezen wacht dus nooit."""
 
-    def __init__(self, video_widget, log=None, renderer="madvr"):
+    def __init__(self, video_widget, log=None, renderer="madvr", second=False):
         import json
-        self._json = json
+        self._json, self.second = json, second
         self.video = video_widget
         self.log = log or (lambda *a: None)
         self._cache = {"idle-active": True, "pause": False, "volume": 100, "mute": False, "speed": 1.0,
@@ -1496,7 +1496,8 @@ class DSPlayer:
             exe = console
         self._host_cmd = self._host_cmd or [exe, os.path.join(here, "dshost.py")]
         err = open(os.path.join(logs, "dshost.err"), "ab")
-        self._proc = subprocess.Popen(self._host_cmd + [str(self._hwnd)],
+        env = dict(os.environ, ZOOMTVDS_TWEEDE="1") if self.second else None
+        self._proc = subprocess.Popen(self._host_cmd + [str(self._hwnd)], env=env,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                                       creationflags=0x08000000 if os.name == "nt" else 0, cwd=here)   # CREATE_NO_WINDOW
         threading.Thread(target=self._reader, args=(self._proc,), daemon=True, name="dshost-lezer").start()

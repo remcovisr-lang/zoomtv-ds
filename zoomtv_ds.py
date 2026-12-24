@@ -135,6 +135,9 @@ def _awake_state(self):
     paused = self.prop("pause") in (True, "yes")
     if playing and not paused and self.isVisible() and not self.isMinimized() and not self._slept:
         return "beeld"
+    w = _second(self)
+    if w is not None and w.want:
+        return "beeld"
     if playing and not paused or any(r["status"] == "bezig" for r in self.recs):
         return "pc"
     return ""
@@ -157,8 +160,48 @@ def _nothing(self, *a, **k):
     return None
 
 
+def _second(self):
+    w = getattr(self, "_tweede", None)
+    return w if w is not None and not w.closing else None
+
+
+def _open_second(self, big=None, chan=None):
+    """Tweede beeld openen (tweedebeeld.py). big: heel scherm, liefst op het andere scherm. chan: zender van dit account."""
+    from tweedebeeld import SecondWindow
+    w = _second(self)
+    new = w is None
+    if new:
+        w = self._tweede = SecondWindow(self, ds_log)
+    if new or big is not None:
+        w.show_on((w._other() or self.screen()) if big else self.screen(), bool(big))
+    if chan is None:
+        return w.panel.isVisible() or w.cur or w.toggle_panel()
+    cur = self.s.get("account", 0)
+    if self.max_connections() <= 1 and len(w.accounts()) > 1:      # dit account is al bezig: zelfde zender bij het andere zoeken
+        w.want_name = chan.name
+        w.acc = next(i for i in range(len(w.accounts())) if i != cur) if w.default_account() == cur else w.default_account()
+        w.toggle_panel() if not w.panel.isVisible() else w.open_accounts(w.acc)
+        return
+    w.open_accounts(cur)
+    w.play(chan)
+
+
 def _open_pip(self, i):
-    self.osd("Beeld-in-beeld zit (nog) niet in ZoomTV DS", 3000)
+    _open_second(self, None, self.channels[i])
+
+
+def _close_pip(self):
+    w = _second(self)
+    if w is not None:
+        w.close()
+
+
+def _free_account(self):
+    """Het grote beeld gaat spelen: gebruikt het tweede beeld hetzelfde account en mag er maar 1, dan stopt het tweede."""
+    w = _second(self)
+    if w is not None and w.want and w.acc == self.s.get("account", 0) and self.max_connections() <= 1:
+        w.close()
+        self.osd("Tweede beeld gestopt: dit account staat maar 1 zender tegelijk toe", 4000)
 
 
 M = Z.MainWindow
@@ -329,6 +372,13 @@ def _build_context_menu(self):
     """Het gewone ZoomTV-menu, met onderaan de keuze madVR / MPC Video Renderer / EVR."""
     from PySide6.QtGui import QActionGroup
     m = _orig_menu(self)
+    tw = m.addMenu(Z.T.micon("tv"), "Tweede beeld")
+    other = [s for s in QApplication.screens() if s is not self.screen()]
+    if other:
+        tw.addAction(f"Heel scherm op {other[0].name()}", lambda: _open_second(self, True))
+    tw.addAction("Klein venster op dit scherm", lambda: _open_second(self, False))
+    if _second(self):
+        tw.addAction("Tweede beeld sluiten", self.close_pip)
     sub = m.addMenu(Z.T.micon("zoom"), "Beeldweergave")
     grp = QActionGroup(sub)
     cur = self.s.get("ds_renderer") or "madvr"
@@ -430,7 +480,22 @@ M._win_hdr_auto, M.update_hdr = _win_hdr_auto, _update_hdr
 
 winhdr.set_hdr = _switch_hdr
 M._present_plan = lambda self: (1, None)
-M.open_pip = _open_pip
+M.open_pip, M.close_pip = _open_pip, _close_pip
+_orig_play, _orig_play_vod = M.play, M.play_vod
+
+
+def _play(self, *a, **k):
+    _free_account(self)
+    return _orig_play(self, *a, **k)
+
+
+def _play_vod(self, url, *a, **k):
+    if "://" in str(url):
+        _free_account(self)
+    return _orig_play_vod(self, url, *a, **k)
+
+
+M.play, M.play_vod = _play, _play_vod
 # De zelftest van ZoomTV test mpv; hier zinloos, en het venster liep erop vast (hang.log 24-12 15:54).
 M.open_selftest = lambda self: self.osd("De zelftest is voor de gewone ZoomTV (mpv), niet voor ZoomTV DS", 4000)
 

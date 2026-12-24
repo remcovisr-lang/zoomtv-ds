@@ -646,7 +646,8 @@ class Relay:
     def __init__(self, log):
         self.log, self.item, self.n = log, None, 0
         DNS.log = log
-        tsstore.cleanup()
+        if not os.environ.get("ZOOMTVDS_TWEEDE"):     # het tweede beeld ruimt niet de buffer van het eerste op
+            tsstore.cleanup()
         relay = self
 
         class H(BaseHTTPRequestHandler):

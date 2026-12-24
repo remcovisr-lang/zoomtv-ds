@@ -9,7 +9,7 @@ import tempfile
 import threading
 
 SEG = 64 * 1024 * 1024
-MAX = 4 * 1024 * 1024 * 1024            # ca. 1 uur bij 9 Mbit/s
+MAX = (1 if os.environ.get("ZOOMTVDS_TWEEDE") else 4) * 1024 * 1024 * 1024      # 4 GB = ca. 1 uur bij 9 Mbit/s
 KEEP_FREE = 5 * 1024 * 1024 * 1024      # zoveel schijfruimte altijd vrijlaten
 ROOT = os.path.join(tempfile.gettempdir(), "ZoomTV DS buffer")
 
