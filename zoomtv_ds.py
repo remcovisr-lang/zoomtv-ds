@@ -108,6 +108,10 @@ def init_player(self):
     self.rec_timer.timeout.connect(self.scheduler_tick)
     self.rec_timer.start()
     QTimer.singleShot(4000, self.scheduler_tick)
+    self._awake, self._awake_timer = None, QTimer(self)
+    self._awake_timer.setInterval(2000)
+    self._awake_timer.timeout.connect(lambda: _keep_awake(self))
+    self._awake_timer.start()
     self.update_account_button()
     self.load_playlist()
     try:
@@ -117,6 +121,31 @@ def init_player(self):
     self.remote = None
     self.apply_remote(quiet=True)
     self.updater = None                    # ZoomTV DS werkt (nog) niet zichzelf bij
+
+
+def _awake_state(self):
+    """'beeld' = geen schermbeveiliging en scherm aan (er speelt iets), 'pc' = alleen niet in slaap (opname), '' = vrij.
+    mpv deed dit in ZoomTV zelf (stop-screensaver); madVR en LAV doen het niet."""
+    playing = self.player and not self.video.idle and (self.current is not None or self.vod is not None)
+    paused = self.prop("pause") in (True, "yes")
+    if playing and not paused and self.isVisible() and not self.isMinimized() and not self._slept:
+        return "beeld"
+    if playing and not paused or any(r["status"] == "bezig" for r in self.recs):
+        return "pc"
+    return ""
+
+
+def _keep_awake(self, want=None):
+    want = _awake_state(self) if want is None else want
+    if want == self._awake:
+        return
+    self._awake = want
+    if sys.platform == "win32":
+        import ctypes                              # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+        f = ctypes.windll.kernel32.SetThreadExecutionState
+        f.argtypes, f.restype = [ctypes.c_uint32], ctypes.c_uint32
+        ok = f(0x80000000 | {"beeld": 3, "pc": 1}.get(want, 0))
+        ds_log(f"scherm wakker houden: {want or 'uit'}{'' if ok else ' (mislukt)'}")
 
 
 def _nothing(self, *a, **k):

@@ -156,3 +156,5 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Geïnstalleerd staan directshow.log en dshost.err in `%APPDATA%\ZoomTV DS`; "Diagnose kopiëren" bevat ze.
 - start.bat blijft bruikbaar (zelfde instellingen), handig om nieuwe dingen te proberen vóór een uitgave.
 - Automatisch bijwerken zit er nog niet in.
+- 1.0.1 (24-12, 18:55): schermbeveiliging sprong aan tijdens kijken (madVR/LAV houden het scherm niet wakker, mpv wel). `_keep_awake` in
+  zoomtv_ds.py: SetThreadExecutionState; spelen = scherm aan, opname/geminimaliseerd = pc wakker, pauze/gestopt = vrij.
