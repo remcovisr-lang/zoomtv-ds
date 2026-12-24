@@ -32,7 +32,7 @@ def groups(vals):
 
 
 def expected(w, h, z, evr):
-    z = dict(z)
+    z = {**z, "mode": 0} if evr and z["mode"] == 1 else dict(z)
     x, y, rw, rh = d.zoom_rect(w, h, 16 / 9, z)
     ex, ey = [x + v * rw for v in VX], [y + v * rh for v in VY]
     sz = d.sz_params(w / h, 16 / 9, z) if z["mode"] == 1 and not evr else None

@@ -232,8 +232,8 @@ def main():
                 if e.type() == QEvent.KeyPress and time.time() > self.busy_until:
                     self.busy_until = time.time() + 1.5
                     mw = getattr(app, "main_window", None)
-                    if mw is not None and mw.player:
-                        mw.player.madvr_key(0x4A, True)
+                    if mw is not None:        # madVR reageert in het speler-proces niet op toetsen, ook niet via keyPress
+                        mw.osd("Sluit ZoomTV DS en start madvr_info.bat: daar werkt Ctrl+J", 5000)
                 return True
             return False
     app._madvr_keys = _MadvrKeys()

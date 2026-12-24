@@ -59,6 +59,17 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - madVR-gegevens (Ctrl+J): toets doorsturen naar het speler-proces werkt niet. madVR onthoudt de keuze voor alle
   programma's; `madvr_info.bat` (madVR in hetzelfde proces, proef/dsproef.py) zet het aan/uit.
 
+- 24-12 16:00: gebruiker vindt madVR duidelijk mooier -> doorgaan met ZoomTV DS.
+
+## Superzoom en zoomstanden (24-12-2026, klaar)
+- Speler-proces rekent zelf: `zoom_rect` (plaats van het beeld) en `sz_params`. Superzoom = beeld over het hele venster
+  plus een HLSL-shader na het schalen: madVR via IMadVRExternalPixelShaders (ps_3_0), MPC Video Renderer via
+  IExFilterConfig cmd_addPostScaleShader. EVR kent geen shaders: normaal beeld.
+- `start_meettest.bat` -> `zoomtest.log`: meet witte lijnen na. 18 van 18 goed (venster met verhouding van de 34", op de ASUS).
+- madVR's exclusieve modus en zoekbalk staan uit (IMadVRCommand), zodat onze balken zichtbaar blijven.
+- Ctrl+J: ook IMadVRCommand keyPress heeft geen effect; `madvr_info.bat` blijft de manier.
+- Nog niet: 'Zwarte balken weg (auto)'.
+
 ## Plan
 1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.
    Let op: madVR's exclusieve modus uitzetten als de OSD verdwijnt in volledig beeld.

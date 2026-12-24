@@ -441,7 +441,10 @@ class _Graph:
             va = self.aspect()
         except Exception:
             return                                      # beeldmaat nog niet bekend; poll() probeert het opnieuw
-        x, y, rw, rh = zoom_rect(w, h, va, self.zoom)
+        z = self.zoom
+        if z["mode"] == 1 and self.shaders is None:     # EVR kent geen shaders: gewoon normaal beeld
+            z = {**z, "mode": 0}
+        x, y, rw, rh = zoom_rect(w, h, va, z)
         try:
             if self.evr is not None:                    # EVR: zelf uitsnijden wat buiten het venster valt
                 l, t, r, b = max(x, 0), max(y, 0), min(x + rw, w), min(y + rh, h)
