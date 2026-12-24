@@ -23,6 +23,12 @@ CLSID_LAVSplitterSource = "{B98D13E7-55DB-4385-A33D-09FD1BA26338}"
 CLSID_LAVVideo = "{EE30215D-164F-4A92-A4EB-9D4C13390F9F}"
 CLSID_LAVAudio = "{E8E73B6B-4CB3-44A4-BE99-4F7BCB96E491}"
 CLSID_madVR = "{E1A8B82A-32CE-4B0D-BE0D-AA68C772E423}"
+CLSID_EVR = "{FA10746C-9B63-4B6C-BC49-FC300EA5F256}"
+CLSID_MPCVR = "{71F080AA-8661-4093-B15E-4F6903E77D0A}"
+# Beeldweergave: sleutel -> (CLSID, naam). 'EVR+' (EVR custom presenter) zit alleen ingebouwd in MPC-HC/ProgDVB en
+# is niet los te gebruiken; MPC Video Renderer is de losse, nieuwere tegenhanger.
+RENDERERS = {"madvr": (CLSID_madVR, "madVR"), "mpcvr": (CLSID_MPCVR, "MPC Video Renderer"),
+             "evr": (CLSID_EVR, "EVR (Windows)")}
 PINDIR_OUTPUT = 1
 WS_CHILD, WS_CLIPSIBLINGS, WS_CLIPCHILDREN = 0x40000000, 0x04000000, 0x02000000
 EC_COMPLETE, EC_USERABORT, EC_ERRORABORT = 1, 2, 3
@@ -65,6 +71,27 @@ def _com():
 
     class IAMStreamSelect(IUnknown):
         _iid_ = GUID("{C1960960-17F5-11D1-ABE1-00A0C905F375}")
+
+    class IMFGetService(IUnknown):
+        _iid_ = GUID("{FA993888-4383-415A-A930-DD472A8CF6F7}")
+
+    class IMFVideoDisplayControl(IUnknown):
+        _iid_ = GUID("{A490B1E4-AB84-4D31-A1B2-181E03B1077A}")
+
+    IMFGetService._methods_ = [
+        COMMETHOD([], HRESULT, "GetService", (["in"], POINTER(GUID)), (["in"], POINTER(GUID)),
+                  (["out"], POINTER(POINTER(IMFVideoDisplayControl))))]
+    IMFVideoDisplayControl._methods_ = [
+        COMMETHOD([], HRESULT, "GetNativeVideoSize", (["in"], c_void_p), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetIdealVideoSize", (["in"], c_void_p), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "SetVideoPosition", (["in"], c_void_p), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetVideoPosition", (["in"], c_void_p), (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "SetAspectRatioMode", (["in"], DWORD)),
+        COMMETHOD([], HRESULT, "GetAspectRatioMode", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "SetVideoWindow", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "GetVideoWindow", (["in"], c_void_p)),
+        COMMETHOD([], HRESULT, "RepaintVideo"),
+    ]
 
     class FILTER_INFO(Structure):
         _fields_ = [("achName", c_wchar * 128), ("pGraph", c_void_p)]
@@ -151,15 +178,17 @@ def _com():
     quartz = comtypes.client.GetModule("quartz.dll")
     _ifaces = dict(comtypes=comtypes, GUID=GUID, IUnknown=IUnknown, IPin=IPin, IBaseFilter=IBaseFilter,
                    IGraphBuilder=IGraphBuilder, IFileSourceFilter=IFileSourceFilter, IMediaSeeking=IMediaSeeking,
-                   IAMStreamSelect=IAMStreamSelect, FILTER_INFO=FILTER_INFO, quartz=quartz)
+                   IAMStreamSelect=IAMStreamSelect, FILTER_INFO=FILTER_INFO, quartz=quartz,
+                   IMFGetService=IMFGetService, IMFVideoDisplayControl=IMFVideoDisplayControl)
     return _ifaces
 
 
 class _Graph:
     """Eén geopende stream/film (leeft alleen in de speler-thread)."""
 
-    def __init__(self, url, owner, size, log):
+    def __init__(self, url, owner, size, log, renderer="madvr"):
         self.owner = owner
+        self.evr = self.evr_hwnd = None
         X = _com()
         cc = X["comtypes"]
         self.log = log
@@ -173,11 +202,18 @@ class _Graph:
         # aanmaken: zo hangt er tijdens het wachten nog geen kindvenster aan het venster van ZoomTV.
         src.QueryInterface(X["IFileSourceFilter"]).Load(url, None)
         self.open_s = time.time() - t0
-        for clsid, name in ((CLSID_LAVVideo, "LAV Video Decoder"), (CLSID_madVR, "madVR"),
-                            (CLSID_LAVAudio, "LAV Audio Decoder")):
-            f = self._make(clsid, name)
+        rend = None
+        for key in [renderer] + [k for k in RENDERERS if k != renderer]:      # niet aanwezig? dan de volgende
+            rend = self._make(*RENDERERS[key])
+            if rend is not None:
+                break
+        self.renderer = key if rend is not None else ""
+        for f, name in ((self._make(CLSID_LAVVideo, "LAV Video Decoder"), "LAV Video Decoder"),
+                        (rend, RENDERERS[key][1]), (self._make(CLSID_LAVAudio, "LAV Audio Decoder"), "LAV Audio Decoder")):
             if f is not None:
                 g.AddFilter(f, name)
+        if self.renderer == "evr":
+            self._evr_window(rend, size)
         en = src.EnumPins()
         self.pins = []
         while True:
@@ -213,12 +249,16 @@ class _Graph:
             self.ss = None
         self.vw = None
         try:
+            if self.evr is not None:
+                raise StopIteration                     # EVR tekent in ons eigen kindvenster
             self.vw = g.QueryInterface(q.IVideoWindow)
             self.vw.Owner = owner
             self.vw.WindowStyle = WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
             self.vw.MessageDrain = owner
             self.place(*size)
             self.vw.Visible = -1
+        except StopIteration:
+            self.place(*size)
         except Exception as e:
             log(f"DS: geen beeldvenster ({e})")
             self.vw = None
@@ -230,6 +270,28 @@ class _Graph:
         log(f"DS: geopend in {self.open_s:.1f} s, uitgangen: {', '.join(self.pins)}, filters: {' | '.join(self.filter_names())}")
         self.diag("na openen")
 
+    def _evr_window(self, rend, size):
+        """EVR heeft geen eigen venster: zelf een kindvenster maken (uitgeschakeld: muis gaat naar ZoomTV DS)."""
+        X = _com()
+        u = ctypes.windll.user32
+        u.CreateWindowExW.restype = c_void_p
+        u.CreateWindowExW.argtypes = [DWORD, LPCWSTR, LPCWSTR, DWORD] + [ctypes.c_int] * 4 + [c_void_p] * 4
+        style = WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | 0x10000000 | 0x08000000 | 0x4     # zichtbaar, uit, zwart
+        self.evr_hwnd = u.CreateWindowExW(0, "Static", None, style, 0, 0, max(1, size[2]), max(1, size[3]),
+                                          self.owner, None, None, None)
+        G = X["GUID"]
+        self.evr = rend.QueryInterface(X["IMFGetService"]).GetService(
+            byref(G("{1092A86C-AB1A-459A-A336-831FBC4D11FF}")), byref(X["IMFVideoDisplayControl"]._iid_))
+        self.evr.SetVideoWindow(self.evr_hwnd)
+        self.evr.SetAspectRatioMode(1)                  # beeldverhouding behouden, zwarte randen
+
+    def video_size(self):
+        if self.evr is not None:
+            sz = (ctypes.c_long * 2)()
+            self.evr.GetNativeVideoSize(sz, None)
+            return int(sz[0]), int(sz[1])
+        return int(self.bv.SourceWidth), int(self.bv.SourceHeight)
+
     def diag(self, when):
         """Waar staat het madVR-venster? (voor 'geen beeld'-gevallen)"""
         try:
@@ -240,11 +302,10 @@ class _Graph:
                     parts.append(f"vw {self.vw.GetWindowPosition()} zichtbaar={self.vw.Visible}")
                 except Exception as e:
                     parts.append(f"vw ? ({e})")
-            if self.bv is not None:
-                try:
-                    parts.append(f"bron {self.bv.SourceWidth}x{self.bv.SourceHeight}")
-                except Exception:
-                    parts.append("bron ?")
+            try:
+                parts.append("bron %dx%d" % self.video_size())
+            except Exception:
+                parts.append("bron ?")
             WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
             pid = os.getpid()
 
@@ -293,6 +354,15 @@ class _Graph:
         return names
 
     def place(self, x, y, w, h):
+        if self.evr is not None:
+            w, h = max(1, int(w)), max(1, int(h))
+            try:
+                ctypes.windll.user32.MoveWindow(c_void_p(self.evr_hwnd), int(x), int(y), w, h, True)
+                self.evr.SetVideoPosition(None, (ctypes.c_long * 4)(0, 0, w, h))
+                self.evr.RepaintVideo()
+            except Exception:
+                pass                                    # RepaintVideo mag pas na het eerste beeld
+            return
         if self.vw is not None:
             try:
                 self.vw.SetWindowPosition(int(x), int(y), max(1, int(w)), max(1, int(h)))
@@ -307,7 +377,11 @@ class _Graph:
             except Exception:
                 pass
         self.mc = self.ev = self.ms = self.audio = self.bv = self.ss = self.vw = self.src = self.graph = None
+        self.evr = None
         gc.collect()
+        if self.evr_hwnd:
+            ctypes.windll.user32.DestroyWindow(c_void_p(self.evr_hwnd))
+            self.evr_hwnd = None
 
     # ---- sporen (LAV Splitter: IAMStreamSelect, namen beginnen met "V:", "A:" of "S:")
     def tracks(self):
@@ -363,6 +437,10 @@ class _Engine:
         self.opts = {}
         self._sent = {}
         self._last_pos, self._last_pos_t, self._tracks_t = None, time.time(), 0
+        import tsrelay
+        self.relay = tsrelay.Relay(log)
+        self.renderer = "madvr"
+        self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
 
     def set(self, **kw):
         self.state.update(kw)
@@ -374,6 +452,7 @@ class _Engine:
             self.send({"state": diff})
 
     def close(self):
+        self.relay.close()               # eerst de provider los (1 verbinding), dan pas de graaf stoppen
         if self.g is not None:
             self.g.close()
             self.g = None
@@ -389,8 +468,16 @@ class _Engine:
                 # dat het mislukt is en begint het opnieuw - en dat steeds weer (fouten.log 24-12: 'komt niet op gang').
                 self.set(**{"idle-active": False, "core-idle": True, "ds-opening": True})
                 self.flush()
-                self.open(job[1])
+                self.open(job[1], job[2] if len(job) > 2 else None)
                 self.set(**{"ds-opening": False})
+        elif kind == "renderer":
+            if job[1] in RENDERERS and job[1] != self.renderer:
+                self.renderer = job[1]
+                if self.g is not None and self._cur:
+                    pos = self.state.get("time-pos") if self.g.seekable else None
+                    self.do(["load", *self._cur])
+                    if pos:
+                        self.cmd(("seek", str(pos), "absolute"))
         elif kind == "place":
             self.size = tuple(job[1:5])
             if self.g is not None:
@@ -438,28 +525,33 @@ class _Engine:
             user32.AttachThreadInput(me, gui, False)
         self.log("DS: toets naar madVR gestuurd")
 
-    def open(self, url):
+    def open(self, url, ua=None):
+        self._cur = (url, ua)
         self.set(**{"idle-active": False, "core-idle": True, "eof-reached": False})
-        for attempt in range(3):
+        for attempt in range(2):
+            t0 = time.time()
+            local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort)
             try:
-                self.g = _Graph(url, self.owner, self.size, self.log)
+                if local is None:
+                    raise RuntimeError("overgeslagen" if self.abort() else "geen stream")
+                self.g = _Graph(local, self.owner, self.size, self.log, self.renderer)
             except Exception as e:
                 self.log(f"DS: openen mislukt: {e}")
+                self.relay.close()
                 self.g = None
                 self.set(**{"idle-active": True})
                 return
-            # Bij live tv vond LAV soms alleen het geluid (het beeld zat nog niet in het eerste stukje stream):
-            # dan geluid zonder beeld. Opnieuw openen helpt (diagnose 24-12: 'uitgangen: Audio=ja').
-            if self.g.has_video or attempt == 1:
+            if self.g.has_video or not video or attempt:
                 break
-            self.log(f"DS: geen beeldspoor gevonden, opnieuw openen (poging {attempt + 2})")
+            self.log("DS: LAV vond geen beeldspoor, nog een keer openen")
+            self.relay.close()
             self.g.close()
             self.g = None
+        self.log(f"DS: totaal {time.time() - t0:.1f} s, weergave {self.g.renderer}")
+        self.set(**{"current-vo": RENDERERS.get(self.g.renderer, ("", "geen"))[1]})
         self.apply("volume", self.state.get("volume", 100))
         self.g.mc.Run()
         self.set(**{"seekable": self.g.seekable, "pause": False})
-        g = self.g
-        threading.Timer(3.0, lambda: self.send({"diag": 1})).start() if False else None
         self._diag_at = time.time() + 3
         self._last_pos, self._last_pos_t = None, time.time()
         self.refresh_tracks()
@@ -550,12 +642,12 @@ class _Engine:
         tl = g.tracks()
         sel = {k: next((t["id"] for t in tl if t["type"] == k and t["selected"]), None) for k in ("video", "audio", "sub")}
         vp, fps = None, None
+        try:
+            w, h = g.video_size()
+            vp = {"w": w, "h": h, "aspect": w / h} if w and h else None
+        except Exception:
+            pass
         if g.bv is not None:
-            try:
-                vp = {"w": int(g.bv.SourceWidth), "h": int(g.bv.SourceHeight)}
-                vp["aspect"] = vp["w"] / vp["h"] if vp["h"] else None
-            except Exception:
-                vp = None
             try:
                 tpf = float(g.bv.AvgTimePerFrame)
                 fps = round(1.0 / tpf, 3) if tpf > 0 else None
@@ -619,23 +711,15 @@ class _Engine:
         self.flush()
 
 
-def _lav_network_probe(log, want_ms=5000):
-    """LAV Splitter kijkt bij een netwerkstream standaard maar kort (ca. 1 s) welke sporen erin zitten. Bij
-    sommige IPTV-zenders zat het beeld daar nog niet in: alleen geluid (diagnose 24-12, ook na 3x opnieuw
-    openen). Langer laten kijken. Dit is de instelling van de losse LAV Splitter (niet die in MPC-HC zelf)."""
+def _undo_lav_setting():
+    """ZoomTV DS zette op 24-12-2026 een LAV-registerwaarde die niets deed: weer weghalen."""
     try:
         import winreg
-        k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\LAV\Splitter")
-        try:
-            cur = int(winreg.QueryValueEx(k, "NetworkStreamAnalysisDuration")[0])
-        except OSError:
-            cur = 0
-        if cur < want_ms:
-            winreg.SetValueEx(k, "NetworkStreamAnalysisDuration", 0, winreg.REG_DWORD, want_ms)
-            log(f"DS: LAV Splitter kijkt nu {want_ms / 1000:g} s naar een stream (was {cur or 'standaard'})")
-        winreg.CloseKey(k)
-    except Exception as e:
-        log(f"DS: LAV-instelling niet aangepast ({e})")
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\LAV\Splitter", 0, winreg.KEY_ALL_ACCESS) as k:
+            if winreg.QueryValueEx(k, "NetworkStreamAnalysisDuration")[0] == 5000:
+                winreg.DeleteValue(k, "NetworkStreamAnalysisDuration")
+    except OSError:
+        pass
 
 
 def host_main(owner):
@@ -689,8 +773,9 @@ def host_main(owner):
         _com()
     except Exception:
         log("DS: DirectShow niet beschikbaar:\n" + traceback.format_exc())
-    _lav_network_probe(log)
+    _undo_lav_setting()
     eng = _Engine(owner, send, log)
+    eng.abort = lambda: any(j and (j[0] in ("load", "quit") or j[:2] == ["cmd", "stop"]) for j in list(jobs.queue))
     user32.SetTimer(None, 0, 200, None)
     send({"ready": True})
     while user32.GetMessageW(byref(msg), None, 0, 0) > 0:
@@ -726,7 +811,7 @@ class DSPlayer:
     """Vervanger van CachedPlayer (mpv) voor ZoomTV DS. De echte speler draait in een eigen proces (dshost.py);
     deze kant stuurt opdrachten en houdt de laatst gemelde stand bij. Lezen wacht dus nooit."""
 
-    def __init__(self, video_widget, log=None):
+    def __init__(self, video_widget, log=None, renderer="madvr"):
         import json
         self._json = json
         self.video = video_widget
@@ -741,6 +826,7 @@ class DSPlayer:
         self._wlock = threading.Lock()
         self._proc = None
         self._host_cmd = None
+        self._renderer = renderer if renderer in RENDERERS else "madvr"
         self._hwnd = int(video_widget.winId())
         self._size = (0, 0, 1, 1)
         self._start_host()
@@ -775,6 +861,7 @@ class DSPlayer:
             self._send(["place", *self._size])
         for k in ("volume", "mute"):
             self._send(["set", k, self._cache.get(k)])
+        self._send(["renderer", self._renderer])
 
     def _reader(self, proc):
         for line in proc.stdout:
@@ -847,6 +934,10 @@ class DSPlayer:
         except Exception:
             p.kill()
 
+    def set_renderer(self, key):
+        self._renderer = key
+        self._send(["renderer", key])
+
     def madvr_key(self, vk, ctrl=False):
         self._send(["madvr-key", int(vk), bool(ctrl)])
 
@@ -854,7 +945,7 @@ class DSPlayer:
         with self._lock:
             self._cache.update({"ds-opening": True, "time-pos": None, "duration": None, "idle-active": False, "eof-reached": False,
                                 "core-idle": True, "track-list": [], "video-params": None, "audio-params": None})
-        self._send(["load", url])
+        self._send(["load", url, self._opts.get("user-agent")])
 
     def command(self, *args):
         a = [str(x) for x in args]

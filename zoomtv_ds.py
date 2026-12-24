@@ -61,7 +61,7 @@ class _NoMpv:
 def init_player(self):
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
     ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart =====")
-    self.player = dsengine.DSPlayer(self.video, ds_log)
+    self.player = dsengine.DSPlayer(self.video, ds_log, self.s.get("ds_renderer") or "madvr")
     self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
     try:
         self.player["volume"] = int(self.s["volume"])
@@ -113,6 +113,32 @@ def _vod_watchdog(self, v, pos, idle):
 
 
 M._vod_watchdog = _vod_watchdog
+_orig_menu = M.build_context_menu
+
+
+def _build_context_menu(self):
+    """Het gewone ZoomTV-menu, met onderaan de keuze madVR / MPC Video Renderer / EVR."""
+    from PySide6.QtGui import QActionGroup
+    m = _orig_menu(self)
+    sub = m.addMenu(Z.T.micon("zoom"), "Beeldweergave")
+    grp = QActionGroup(sub)
+    cur = self.s.get("ds_renderer") or "madvr"
+    for key, (_clsid, name) in dsengine.RENDERERS.items():
+        a = sub.addAction(name, lambda k=key: _set_renderer(self, k))
+        a.setCheckable(True)
+        a.setChecked(key == cur)
+        grp.addAction(a)
+    return m
+
+
+def _set_renderer(self, key):
+    self.s["ds_renderer"] = key
+    self.save_now()
+    self.player.set_renderer(key)
+    self.osd(f"Beeldweergave: {dsengine.RENDERERS[key][1]}", 3000)
+
+
+M.build_context_menu = _build_context_menu
 M.vsr_state = lambda self: 0.0
 M.hdr_info = lambda self: ""
 M._present_plan = lambda self: (1, None)

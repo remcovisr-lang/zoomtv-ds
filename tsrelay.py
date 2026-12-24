@@ -1,0 +1,351 @@
+"""Doorgeefluik tussen de provider en LAV (draait in het speler-proces, alleen bereikbaar op deze pc).
+
+Live zenders beginnen meestal midden in een beeldreeks. LAV Splitter ziet dan soms alleen het geluid en laat het
+beeldspoor weg. Daarom haalt ZoomTV DS de stream zelf op en geeft hem pas door vanaf een compleet beeld (met de
+SPS erin), met de inhoudsopgave (PAT/PMT) ervoor.
+
+Films gaan er ook door: zelfde programmanaam (User-Agent) als ZoomTV, en nooit twee verbindingen tegelijk (het
+abonnement staat er maar één toe). In het logboek komen nooit adressen (daar staan de inloggegevens in)."""
+import re
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TS = 188
+MAX_BUF = 48 * 1024 * 1024
+KEY_WAIT = 8.0                       # zo lang op een compleet beeld wachten, daarna alles doorgeven
+VIDEO_TYPES = {0x01: "mpeg1", 0x02: "mpeg2", 0x1B: "h264", 0x24: "hevc"}
+
+
+def _has_key(kind, data):
+    """Zit hier het begin van een compleet te openen beeld in (SPS / sequence header)?"""
+    i = data.find(b"\0\0\1")
+    while 0 <= i < len(data) - 3:
+        b = data[i + 3]
+        if kind == "h264" and b & 0x1F == 7 or kind == "hevc" and (b >> 1) & 0x3F == 33 \
+                or kind in ("mpeg1", "mpeg2") and b == 0xB3:
+            return True
+        i = data.find(b"\0\0\1", i + 3)
+    return False
+
+
+class TsStart:
+    """Zoekt in een transportstream het eerste complete beeld. feed() geeft b'' tot het gevonden is."""
+
+    def __init__(self):
+        self.rest = b""
+        self.pat = self.pmt_pid = self.vpid = self.kind = None
+        self.pmt, self.pmt_new = b"", b""
+        self.no_video = self.started = False
+        self.held = bytearray()          # alles sinds het begin van het huidige beeld
+        self.all = bytearray()           # alles (voor als er geen compleet beeld komt)
+        self.pes, self.in_pes = bytearray(), False
+
+    def feed(self, data):
+        if self.started:
+            return data
+        buf = self.rest + data
+        n = len(buf) // TS * TS
+        for p in range(0, n, TS):
+            pkt = buf[p:p + TS]
+            if pkt[0] != 0x47:           # synchronisatie kwijt: opnieuw zoeken
+                q = p
+                while q < len(buf) - TS and not (buf[q] == 0x47 and buf[q + TS] == 0x47):
+                    q += 1
+                self.rest = b""
+                return self.feed(buf[q:]) if p < q < len(buf) - TS else b""
+            if self._packet(pkt):
+                self.started = True
+                self.rest = b""
+                return (self.pat or b"") + self.pmt + bytes(self.held) + buf[p + TS:]
+        self.rest = buf[n:]
+        return b""
+
+    def give_up(self):
+        self.started = True
+        return bytes(self.all) + self.rest
+
+    def _packet(self, pkt):
+        self.all += pkt
+        pid = (pkt[1] & 0x1F) << 8 | pkt[2]
+        pusi, afc = pkt[1] & 0x40, pkt[3] >> 4 & 3
+        off = 4 + (1 + pkt[4] if afc & 2 else 0)
+        pay = pkt[off:] if afc & 1 and off < TS else b""
+        if pid == 0 and pusi and pay:
+            sec = pay[1 + pay[0]:]
+            if len(sec) > 12:
+                end = 3 + ((sec[1] & 0x0F) << 8 | sec[2]) - 4
+                for i in range(8, min(end, len(sec) - 3), 4):
+                    if sec[i] << 8 | sec[i + 1]:
+                        self.pmt_pid = (sec[i + 2] & 0x1F) << 8 | sec[i + 3]
+                        self.pat = pkt
+                        break
+        elif pid == self.pmt_pid and pay:
+            if pusi:
+                self.pmt_new, self._sec = pkt, pay[1 + pay[0]:]
+            elif self.pmt_new:
+                self.pmt_new += pkt
+                self._sec += pay
+            if self.pmt_new and len(self._sec) > 12:
+                need = 3 + ((self._sec[1] & 0x0F) << 8 | self._sec[2])
+                if len(self._sec) >= need:
+                    self._parse_pmt(self._sec[:need - 4])
+                    self.pmt, self.pmt_new = self.pmt_new, b""
+                    if self.no_video:
+                        return True
+        elif self.vpid is not None and pid == self.vpid:
+            if pusi:
+                self.held.clear()
+                self.pes.clear()
+                self.in_pes = True
+            if self.in_pes:
+                self.pes += pay
+                self.held += pkt
+                return _has_key(self.kind, self.pes)
+        if self.in_pes and pid != self.vpid:
+            self.held += pkt
+        return False
+
+    def _parse_pmt(self, s):
+        i = 12 + ((s[10] & 0x0F) << 8 | s[11])
+        found = None
+        while i + 5 <= len(s):
+            if s[i] in VIDEO_TYPES and found is None:
+                found = (VIDEO_TYPES[s[i]], (s[i + 1] & 0x1F) << 8 | s[i + 2])
+            i += 5 + ((s[i + 3] & 0x0F) << 8 | s[i + 4])
+        if found:
+            self.kind, self.vpid = found
+        else:
+            self.no_video = True
+
+
+def _open(url, ua, rng=None, timeout=20):
+    h = {"User-Agent": ua, "Accept": "*/*", "Connection": "close"}
+    if rng:
+        h["Range"] = rng
+    return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout)
+
+
+def _kill(resp):
+    """Verbinding echt verbreken, ook als een andere thread er nog op staat te wachten."""
+    try:
+        resp.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+    except Exception:
+        pass
+    try:
+        resp.close()
+    except Exception:
+        pass
+
+
+class Live:
+    def __init__(self, url, ua, log):
+        self.url, self.ua, self.log = url, ua, log
+        self.cond = threading.Condition()
+        self.chunks, self.size = [], 0
+        self.mode = None                 # None = bezig, "ts", "direct" (geen transportstream) of "fout"
+        self.error, self.video, self.closed, self.done = "", True, False, False
+        self.resp = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _set_mode(self, m):
+        with self.cond:
+            self.mode = m
+            self.cond.notify_all()
+
+    def _put(self, data):
+        with self.cond:
+            while self.size > MAX_BUF and not self.closed:       # bv. pauze: provider laten wachten
+                self.cond.wait(0.5)
+            self.chunks.append(data)
+            self.size += len(data)
+            self.cond.notify_all()
+
+    def _run(self):
+        t0 = time.time()
+        try:
+            r = _open(self.url, self.ua)
+            self.resp = r
+            if self.closed:
+                return
+            t_conn = time.time() - t0
+            start, t_data, got = TsStart(), None, 0
+            while not self.closed:
+                d = r.read1(65536)
+                if not d:
+                    break
+                if t_data is None:
+                    t_data = time.time()
+                    if 0x47 not in d[:TS] or d[:7] == b"#EXTM3U":
+                        self.log("DS: geen gewone transportstream, LAV opent hem zelf")
+                        self._set_mode("direct")
+                        return
+                got += len(d)
+                was = start.started
+                out = start.feed(d)
+                why = "compleet beeld" if start.started else ""
+                if not start.started and (time.time() - t_data > KEY_WAIT or len(start.all) > 24_000_000):
+                    out, why = start.give_up(), "GEEN compleet beeld gevonden, alles doorgegeven"
+                if out:
+                    self._put(out)
+                if not was and start.started:
+                    self.video = not start.no_video
+                    self.log(f"DS: verbonden na {t_conn:.1f} s, data na {t_data - t0:.1f} s, {why} na "
+                             f"{time.time() - t0:.1f} s ({start.kind or 'geen beeld'}, {got // 1024} kB)")
+                    self._set_mode("ts")
+            if self.mode is None and not self.closed:
+                self.error = "de provider stuurde geen (bruikbare) gegevens"
+        except urllib.error.HTTPError as e:
+            self.error = f"de provider antwoordt met fout {e.code}"
+        except Exception as e:
+            self.error = f"geen verbinding ({type(e).__name__})"
+        finally:
+            _kill(self.resp) if self.resp is not None else None
+            with self.cond:
+                self.done = True
+                if self.mode is None:
+                    self.mode = "fout"
+                self.cond.notify_all()
+            if self.error and not self.closed:
+                self.log(f"DS: zender ophalen: {self.error} (na {time.time() - t0:.1f} s)")
+
+    def wait(self, abort, timeout=30):
+        end = time.time() + timeout
+        with self.cond:
+            while self.mode is None and time.time() < end:
+                if abort():
+                    return "weg"
+                self.cond.wait(0.1)
+            return self.mode or "fout"
+
+    def serve(self, h):
+        h.send_response(200)
+        h.send_header("Content-Type", "video/mp2t")
+        h.send_header("Connection", "close")
+        h.end_headers()
+        while True:
+            with self.cond:
+                while not self.chunks and not self.done and not self.closed:
+                    self.cond.wait(1)
+                if self.closed or not self.chunks:
+                    return
+                d = self.chunks.pop(0)
+                self.size -= len(d)
+                self.cond.notify_all()
+            h.wfile.write(d)
+
+    def close(self):
+        with self.cond:
+            self.closed = True
+            self.cond.notify_all()
+        if self.resp is not None:
+            _kill(self.resp)
+
+
+class Film:
+    """Film/aflevering: bytes doorgeven inclusief springen (Range). Eén verbinding tegelijk."""
+
+    def __init__(self, url, ua, log):
+        self.url, self.ua, self.log = url, ua, log
+        self.lock = threading.Lock()
+        self.cur, self.closed, self.n = None, False, 0
+
+    def serve(self, h):
+        with self.lock:
+            if self.cur is not None:
+                _kill(self.cur)
+                self.cur = None
+            if self.closed:
+                return
+            self.n += 1
+            t0 = time.time()
+            try:
+                r = _open(self.url, self.ua, h.headers.get("Range"), 30)
+            except urllib.error.HTTPError as e:
+                self.log(f"DS: film: de provider antwoordt met fout {e.code}")
+                h.send_error(e.code)
+                return
+            except Exception as e:
+                self.log(f"DS: film: geen verbinding ({type(e).__name__})")
+                h.send_error(502)
+                return
+            self.cur = r
+            if self.n <= 12:
+                self.log(f"DS: film: verzoek {self.n} ({h.headers.get('Range') or 'alles'}) -> {r.status} "
+                         f"in {time.time() - t0:.1f} s")
+        try:
+            h.send_response(r.status)
+            for k in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"):
+                if r.headers.get(k):
+                    h.send_header(k, r.headers[k])
+            h.send_header("Connection", "close")
+            h.end_headers()
+            while not self.closed:
+                d = r.read1(262144)
+                if not d:
+                    break
+                h.wfile.write(d)
+        finally:
+            _kill(r)
+
+    def close(self):
+        self.closed = True
+        if self.cur is not None:
+            _kill(self.cur)
+
+
+class Relay:
+    def __init__(self, log):
+        self.log, self.item, self.n = log, None, 0
+        relay = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_GET(h):
+                h.close_connection = True
+                m = re.match(r"/(\d+)\.", h.path)
+                it = relay.item
+                if it is None or not m or int(m[1]) != relay.n:
+                    h.send_error(404)
+                    return
+                try:
+                    it.serve(h)
+                except (OSError, ValueError, AttributeError):
+                    pass                  # LAV of de provider heeft de verbinding gesloten
+
+            def log_message(h, *a):
+                pass
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        it, self.item = self.item, None
+        if it is not None:
+            it.close()
+
+    def open(self, url, ua, abort=lambda: False):
+        """-> (adres voor LAV of None bij mislukt/afgebroken, zit er beeld in?)"""
+        self.close()
+        if not re.match(r"https?://", url, re.I):
+            return url, True
+        self.n += 1
+        port = self.srv.server_address[1]
+        path = url.split("?")[0].lower()
+        ext = path.rsplit(".", 1)[-1]
+        if re.search(r"/(movie|series|timeshift)/", path) or ext in ("mp4", "mkv", "avi", "mov", "m4v", "webm"):
+            self.item = Film(url, ua, self.log)
+            return f"http://127.0.0.1:{port}/{self.n}.{ext if len(ext) < 5 else 'ts'}", True
+        if ext in ("m3u8", "mpd"):
+            return url, True
+        self.item = it = Live(url, ua, self.log)
+        mode = it.wait(abort)
+        if mode == "ts":
+            return f"http://127.0.0.1:{port}/{self.n}.ts", it.video
+        self.close()
+        return (url, True) if mode == "direct" else (None, True)

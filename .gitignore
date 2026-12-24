@@ -11,3 +11,6 @@ python_keuze.txt
 tests/werk/
 directshow.log*
 dshost.err
+dstest.log
+testvideo.mp4
+_oud/
