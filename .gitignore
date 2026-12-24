@@ -9,3 +9,4 @@ __pycache__/
 *.exe
 python_keuze.txt
 tests/werk/
+directshow.log*

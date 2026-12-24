@@ -36,7 +36,8 @@ import dsengine                                     # noqa: E402
 from PySide6.QtCore import QTimer                  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
-DS_LOG = os.path.join(config.SETTINGS_DIR, "directshow.log")
+# In de programmamap (niet in %APPDATA%): zo kan Claude het via de gedeelde map lezen.
+DS_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "directshow.log")
 
 
 def ds_log(text):
@@ -59,11 +60,6 @@ class _NoMpv:
 
 def init_player(self):
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
-    try:
-        if os.path.exists(DS_LOG) and os.path.getsize(DS_LOG) > 2_000_000:
-            os.replace(DS_LOG, DS_LOG + ".vorige")
-    except Exception:
-        pass
     ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart =====")
     self.player = dsengine.DSPlayer(self.video, ds_log)
     self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
@@ -110,8 +106,31 @@ M._present_plan = lambda self: (1, None)
 M.open_pip = _open_pip
 
 
+def _also_log_errors():
+    """Fouten ook in directshow.log (naast crash.log/fouten.log van ZoomTV in %APPDATA%)."""
+    import threading
+    import traceback
+    old, old_t = sys.excepthook, threading.excepthook
+
+    def hook(t, e, tb):
+        ds_log("FOUT:\n" + "".join(traceback.format_exception(t, e, tb)))
+        old(t, e, tb)
+
+    def thook(a):
+        ds_log(f"FOUT in thread {a.thread.name if a.thread else '?'}:\n"
+               + "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)))
+        old_t(a)
+    sys.excepthook, threading.excepthook = hook, thook
+
+
 def main():
+    try:
+        if os.path.exists(DS_LOG) and os.path.getsize(DS_LOG) > 2_000_000:
+            os.replace(DS_LOG, DS_LOG + ".vorige")
+    except Exception:
+        pass
     Z.install_error_handlers()
+    _also_log_errors()
     app = QApplication(sys.argv)
     app.setApplicationName(config.APP_NAME)
     try:
