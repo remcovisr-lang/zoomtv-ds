@@ -11,6 +11,18 @@ import shutil
 import sys
 import time
 
+# Bouwcontrole: bouw_installer.ps1 start de nieuwe ZoomTV DS.exe zo één keer. Laadt alles?
+if os.environ.get("ZOOMTVDS_BUILDCHECK"):
+    try:
+        from PySide6 import QtCore, QtGui, QtNetwork, QtWidgets  # noqa: F401
+        import dsengine, dsosd, dssubs, hevcinfo, zoomtv  # noqa: E401,F401
+        os._exit(0)
+    except BaseException:
+        import traceback
+        with open(os.environ["ZOOMTVDS_BUILDCHECK"], "w", encoding="utf-8") as _f:
+            _f.write(traceback.format_exc())
+        os._exit(3)
+
 import config          # in deze kopie: APP_NAME = "ZoomTV DS"
 
 
@@ -36,8 +48,10 @@ import dsengine                                     # noqa: E402
 from PySide6.QtCore import QObject, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
-# In de programmamap (niet in %APPDATA%): zo kan Claude het via de gedeelde map lezen.
-DS_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "directshow.log")
+FROZEN = bool(getattr(sys, "frozen", False))
+# Met start.bat in de programmamap (zo kan Claude het via de gedeelde map lezen), geïnstalleerd in %APPDATA%\\ZoomTV DS.
+DS_LOG = os.path.join(config.SETTINGS_DIR if FROZEN else os.path.dirname(os.path.abspath(__file__)), "directshow.log")
+Z.APP_NAME, Z.APP_VERSION, Z.MainWindow.APP_VERSION = config.APP_NAME, config.DS_VERSION, config.DS_VERSION
 
 
 def ds_log(text):
@@ -65,7 +79,7 @@ class _NoMpv:
 
 def init_player(self):
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
-    ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart =====")
+    ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart{' (geïnstalleerd)' if FROZEN else ''} =====")
     self.player = dsengine.DSPlayer(self.video, ds_log, self.s.get("ds_renderer") or "madvr")
     self.player.subs.auto_nl = lambda: bool(self.s.get("sub_auto_nl", True))
     import dssubs
@@ -387,6 +401,27 @@ M.open_pip = _open_pip
 M.open_selftest = lambda self: self.osd("De zelftest is voor de gewone ZoomTV (mpv), niet voor ZoomTV DS", 4000)
 
 
+_orig_diagnosis = M.copy_diagnosis
+
+
+def _copy_diagnosis(self):
+    """Diagnose met het spelerlogboek erbij: van de geïnstalleerde versie kan Claude dat anders niet zien."""
+    try:
+        with open(DS_LOG, encoding="utf-8", errors="replace") as f:
+            tail = "".join([ln for ln in f if "place [" not in ln][-160:])
+    except OSError:
+        tail = "(geen)"
+    scrub = Z._scrub
+    Z._scrub = lambda t: scrub(t + "\n---- directshow.log (speler) ----\n" + tail)
+    try:
+        _orig_diagnosis(self)
+    finally:
+        Z._scrub = scrub
+
+
+M.copy_diagnosis = _copy_diagnosis
+
+
 def _also_log_errors():
     """Fouten ook in directshow.log (naast crash.log/fouten.log van ZoomTV in %APPDATA%)."""
     import threading
@@ -445,7 +480,8 @@ def main():
                     self.busy_until = time.time() + 1.5
                     mw = getattr(app, "main_window", None)
                     if mw is not None:        # madVR reageert in het speler-proces niet op toetsen, ook niet via keyPress
-                        mw.osd("Sluit ZoomTV DS en start madvr_info.bat: daar werkt Ctrl+J", 5000)
+                        mw.osd("Ctrl+J (madVR-gegevens) werkt niet in ZoomTV DS" if FROZEN else
+                               "Sluit ZoomTV DS en start madvr_info.bat: daar werkt Ctrl+J", 5000)
                 return True
             return False
     app._madvr_keys = _MadvrKeys()

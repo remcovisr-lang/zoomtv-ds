@@ -1324,6 +1324,25 @@ def _undo_lav_setting():
         pass
 
 
+def check():
+    """Voor de bouwcontrole: zijn de DirectShow-koppelingen en filters te maken? -> regels tekst"""
+    import comtypes
+    import tsrelay
+    comtypes.CoInitializeEx(comtypes.COINIT_APARTMENTTHREADED)
+    X = _com()
+    out = []
+    for name, clsid, iface in [("FilterGraph", CLSID_FilterGraph, "IGraphBuilder")] + [
+            (n, c, "IBaseFilter") for n, c in (("LAV Splitter", CLSID_LAVSplitterSource), ("LAV Video", CLSID_LAVVideo),
+                                               ("LAV Audio", CLSID_LAVAudio), ("madVR", CLSID_madVR), ("MPC Video Renderer", CLSID_MPCVR))]:
+        try:
+            comtypes.CoCreateInstance(X["GUID"](clsid), interface=X[iface], clsctx=comtypes.CLSCTX_INPROC_SERVER)
+            out.append(f"{name}: goed")
+        except Exception as e:
+            out.append(f"{name}: ONTBREEKT ({e})")
+    out.append(f"doorgeefluik: goed ({len(tsrelay.__name__)})")
+    return out
+
+
 def host_main(owner):
     """Startpunt van het speler-proces. Eén thread doet alles: Windows-berichten (GetMessage, zonder Python-slot,
     dus het madVR-venster reageert altijd) en de opdrachten van ZoomTV DS (via stdin, gewekt met WM_APP).
@@ -1467,12 +1486,16 @@ class DSPlayer:
         import subprocess
         import sys
         here = os.path.dirname(os.path.abspath(__file__))
-        exe = sys.executable
+        exe, logs = sys.executable, here
+        if getattr(sys, "frozen", False):                               # geïnstalleerde versie: eigen speler-programma
+            import config
+            here, logs = config.APP_DIR, config.SETTINGS_DIR
+            self._host_cmd = self._host_cmd or [os.path.join(here, "ZoomTV DS speler.exe")]
         console = os.path.join(os.path.dirname(exe), "python.exe")      # python.exe i.p.v. pythonw: zeker stdin/stdout
         if os.path.basename(exe).lower() == "pythonw.exe" and os.path.exists(console):
             exe = console
         self._host_cmd = self._host_cmd or [exe, os.path.join(here, "dshost.py")]
-        err = open(os.path.join(here, "dshost.err"), "ab")
+        err = open(os.path.join(logs, "dshost.err"), "ab")
         self._proc = subprocess.Popen(self._host_cmd + [str(self._hwnd)],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                                       creationflags=0x08000000 if os.name == "nt" else 0, cwd=here)   # CREATE_NO_WINDOW

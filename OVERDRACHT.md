@@ -147,3 +147,12 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   gevallen goed op Linux; 17:46-17:50 bij 4 films geen onterechte uitsnede (die films hebben zelf geen balken: 3840x1600).
 - Beeld-in-beeld; installer met eigen AppId en map (nooit die van ZoomTV overschrijven).
 - Beeld-ondertitels (PGS/DVB), teletekst. DNS duurt soms 11 s (PrivadoVPN? niet bewezen).
+
+## Installer (24-12-2026, 18:05)
+- `config.DS_VERSION` = versie van ZoomTV DS (los van ZoomTV's APP_VERSION). Bij elke uitgave ophogen.
+- `bouw_installer.bat` -> `bouw_installer.ps1`: onderdelen, tests, PyInstaller (`ZoomTV_DS.spec`), startcontrole van beide programma's,
+  Inno Setup (`zoomtv_ds.iss`) -> `installer\ZoomTV-DS-Setup-<versie>.exe`, start die daarna. Verslag in `bouw.log`.
+- Eigen AppId en map (`%LOCALAPPDATA%\Programs\ZoomTV DS`), raakt ZoomTV niet. Speler = `ZoomTV DS speler.exe` (console, zonder venster).
+- Geïnstalleerd staan directshow.log en dshost.err in `%APPDATA%\ZoomTV DS`; "Diagnose kopiëren" bevat ze.
+- start.bat blijft bruikbaar (zelfde instellingen), handig om nieuwe dingen te proberen vóór een uitgave.
+- Automatisch bijwerken zit er nog niet in.
