@@ -309,10 +309,309 @@ class _Graph:
                     self.log(f"DS: spoor kiezen mislukt ({e})")
 
 
+class _Engine:
+    """Draait in het aparte speler-proces (dshost.py): voert opdrachten uit en meldt de stand terug."""
+
+    def __init__(self, owner, send, log):
+        self.owner, self.send, self.log = owner, send, log
+        self.g = None
+        self.size = (0, 0, 1, 1)
+        self.state = {"idle-active": True, "pause": False, "volume": 100, "mute": False, "speed": 1.0}
+        self.opts = {}
+        self._sent = {}
+        self._last_pos, self._last_pos_t, self._tracks_t = None, time.time(), 0
+
+    def set(self, **kw):
+        self.state.update(kw)
+
+    def flush(self):
+        diff = {k: v for k, v in self.state.items() if self._sent.get(k, "\0") != v}
+        if diff:
+            self._sent.update(diff)
+            self.send({"state": diff})
+
+    def close(self):
+        if self.g is not None:
+            self.g.close()
+            self.g = None
+        self.set(**{"idle-active": True, "core-idle": True, "time-pos": None, "duration": None,
+                    "paused-for-cache": False, "track-list": [], "video-params": None})
+
+    def do(self, job):
+        kind = job[0]
+        if kind == "load":
+            self.close()
+            self.flush()
+            if job[1]:
+                self.open(job[1])
+        elif kind == "place":
+            self.size = tuple(job[1:5])
+            if self.g is not None:
+                self.g.place(*self.size)
+        elif kind == "set":
+            self.opts[job[1]] = job[2]
+            self.apply(job[1], job[2])
+        elif kind == "cmd":
+            self.cmd(job[1:])
+        self.flush()
+
+    def open(self, url):
+        self.set(**{"idle-active": False, "core-idle": True, "eof-reached": False})
+        try:
+            self.g = _Graph(url, self.owner, self.size, self.log)
+        except Exception as e:
+            self.log(f"DS: openen mislukt: {e}")
+            self.g = None
+            self.set(**{"idle-active": True})
+            return
+        self.apply("volume", self.state.get("volume", 100))
+        self.g.mc.Run()
+        self.set(**{"seekable": self.g.seekable, "pause": False})
+        self._last_pos, self._last_pos_t = None, time.time()
+        self.refresh_tracks()
+        if self.opts.get("pause") in (True, "yes", "True"):
+            self.apply("pause", True)
+
+    def apply(self, name, value):
+        g = self.g
+        on = value in (True, "yes", "1", 1, "True", "true")
+        if name == "pause":
+            self.set(pause=on)
+            if g is not None:
+                (g.mc.Pause if on else g.mc.Run)()
+        elif name in ("volume", "mute"):
+            if name == "volume":
+                try:
+                    self.set(volume=float(value))
+                except (TypeError, ValueError):
+                    return
+            else:
+                self.set(mute=on)
+            if g is not None and g.audio is not None:
+                v = 0 if self.state.get("mute") else max(0.0, float(self.state.get("volume") or 0))
+                db100 = -10000 if v <= 0.5 else int(max(-10000, min(0, 2000 * math.log10(min(v, 100) / 100))))
+                try:
+                    g.audio.Volume = db100
+                except Exception:
+                    pass
+        elif name == "speed":
+            try:
+                sp = float(value)
+                self.set(speed=sp)
+                if g is not None:
+                    g.ms.SetRate(sp)
+            except Exception:
+                pass
+        elif name in ("aid", "sid", "vid") and g is not None:
+            kind = {"aid": "audio", "sid": "sub", "vid": "video"}[name]
+            try:
+                tid = int(value)
+            except (TypeError, ValueError):
+                return
+            g.select(kind, tid, self.state.get("track-list") or [])
+            self.refresh_tracks()
+
+    def cmd(self, args):
+        if not args:
+            return
+        name, rest = args[0], args[1:]
+        g = self.g
+        if name == "stop":
+            self.close()
+        elif name == "loadfile" and rest:
+            self.do(("load", rest[0]))
+        elif name == "set" and len(rest) >= 2:
+            self.opts[rest[0]] = rest[1]
+            self.apply(rest[0], rest[1])
+        elif name == "cycle" and rest:
+            if rest[0] in ("pause", "mute"):
+                self.apply(rest[0], not self.state.get(rest[0]))
+        elif name == "seek" and rest and g is not None and g.seekable:
+            try:
+                val = float(rest[0])
+            except ValueError:
+                return
+            mode = rest[1] if len(rest) > 1 else "relative"
+            cur = self.state.get("time-pos") or 0
+            dur = self.state.get("duration") or 0
+            if mode.startswith("absolute-percent"):
+                target = dur * val / 100.0
+            elif mode.startswith("absolute"):
+                target = val
+            else:
+                target = cur + val
+            target = max(0.0, min(target, dur - 1 if dur else target))
+            pos = c_longlong(int(target * 1e7))
+            try:
+                g.ms.SetPositions(byref(pos), AM_SEEKING_AbsolutePositioning, None, AM_SEEKING_NoPositioning)
+                self.set(**{"time-pos": target})
+                self._last_pos, self._last_pos_t = target, time.time()
+            except Exception as e:
+                self.log(f"DS: springen mislukt ({e})")
+
+    def refresh_tracks(self):
+        g = self.g
+        if g is None:
+            return
+        tl = g.tracks()
+        sel = {k: next((t["id"] for t in tl if t["type"] == k and t["selected"]), None) for k in ("video", "audio", "sub")}
+        vp, fps = None, None
+        if g.bv is not None:
+            try:
+                vp = {"w": int(g.bv.SourceWidth), "h": int(g.bv.SourceHeight)}
+                vp["aspect"] = vp["w"] / vp["h"] if vp["h"] else None
+            except Exception:
+                vp = None
+            try:
+                tpf = float(g.bv.AvgTimePerFrame)
+                fps = round(1.0 / tpf, 3) if tpf > 0 else None
+            except Exception:
+                pass
+        vname = next((t["title"] for t in tl if t["type"] == "video" and t["selected"]), "")
+        aname = next((t["title"] for t in tl if t["type"] == "audio" and t["selected"]), "")
+        self.set(**{"track-list": tl, "vid": sel["video"], "aid": sel["audio"], "sid": sel["sub"] or False,
+                    "video-params": vp, "audio-params": {"codec": aname} if aname else None, "container-fps": fps,
+                    "video-codec-name": vname.split("(")[-1].split(",")[0].strip() if "(" in vname else None,
+                    "audio-codec-name": aname.split("(")[-1].split(",")[0].strip() if "(" in aname else None})
+
+    def poll(self):
+        g = self.g
+        if g is None:
+            self.flush()
+            return
+        while True:
+            try:
+                code, p1, p2 = g.ev.GetEvent(0)
+            except Exception:
+                break
+            try:
+                g.ev.FreeEventParams(code, p1, p2)
+            except Exception:
+                pass
+            if code == EC_COMPLETE:
+                self.log("DS: einde bereikt")
+                self.set(**{"eof-reached": True})
+                self.close()
+                self.flush()
+                return
+            if code in (EC_ERRORABORT, EC_USERABORT):
+                self.log(f"DS: afspelen afgebroken (code {code}, 0x{int(p1) & 0xFFFFFFFF:08X})")
+                self.close()
+                self.flush()
+                return
+        try:
+            pos = g.ms.GetCurrentPosition() / 1e7
+        except Exception:
+            pos = None
+        dur = None
+        if g.seekable:
+            try:
+                d = g.ms.GetDuration() / 1e7
+                dur = d if d > 0 else None
+            except Exception:
+                pass
+        now = time.time()
+        paused = bool(self.state.get("pause"))
+        if pos is not None and pos != self._last_pos:
+            self._last_pos, self._last_pos_t = pos, now
+        stalled = not paused and pos is not None and now - self._last_pos_t > 1.5
+        self.set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled, "paused-for-cache": stalled})
+        if not self.state.get("track-list") or now - self._tracks_t > 5:
+            self._tracks_t = now
+            self.refresh_tracks()
+        self.flush()
+
+
+def host_main(owner):
+    """Startpunt van het speler-proces. Eén thread doet alles: Windows-berichten (GetMessage, zonder Python-slot,
+    dus het madVR-venster reageert altijd) en de opdrachten van ZoomTV DS (via stdin, gewekt met WM_APP).
+
+    Waarom een apart proces: in hetzelfde proces als het venster kon ZoomTV vastlopen. Het hoofdvenster wachtte
+    (met het Python-slot, de GIL) op het madVR-venster, en de speler-thread had dat slot nodig om te antwoorden."""
+    import json
+    import sys
+    import comtypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    try:
+        user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))      # per scherm, net als Qt
+    except Exception:
+        pass
+    comtypes.CoInitializeEx(comtypes.COINIT_APARTMENTTHREADED)
+    WM_APP, WM_TIMER = 0x8000, 0x0113
+    msg = ctypes.wintypes.MSG()
+    user32.PeekMessageW(byref(msg), None, 0, 0, 0)                     # berichtenwachtrij aanmaken
+    tid = kernel32.GetCurrentThreadId()
+    out = sys.stdout.buffer if sys.stdout is not None else os.fdopen(1, "wb")
+    inp = sys.stdin.buffer if sys.stdin is not None else os.fdopen(0, "rb")
+    wlock = threading.Lock()
+
+    def send(obj):
+        data = (json.dumps(obj) + "\n").encode("utf-8")
+        with wlock:
+            try:
+                out.write(data)
+                out.flush()
+            except Exception:
+                pass
+
+    def log(text):
+        send({"log": text})
+
+    jobs = queue.Queue()
+
+    def reader():
+        for line in inp:
+            try:
+                jobs.put(json.loads(line))
+            except ValueError:
+                continue
+            user32.PostThreadMessageW(tid, WM_APP, 0, 0)
+        jobs.put(["quit"])
+        user32.PostThreadMessageW(tid, WM_APP, 0, 0)
+    threading.Thread(target=reader, daemon=True).start()
+    try:
+        _com()
+    except Exception:
+        log("DS: DirectShow niet beschikbaar:\n" + traceback.format_exc())
+    eng = _Engine(owner, send, log)
+    user32.SetTimer(None, 0, 200, None)
+    send({"ready": True})
+    while user32.GetMessageW(byref(msg), None, 0, 0) > 0:
+        if msg.hwnd is None and msg.message == WM_APP:
+            batch = []
+            while not jobs.empty():
+                batch.append(jobs.get_nowait())
+            # bij snel zappen: alleen de laatste zender echt openen
+            loads = [i for i, j in enumerate(batch) if j and j[0] == "load"]
+            for i, job in enumerate(batch):
+                if not job:
+                    continue
+                if job[0] == "quit":
+                    eng.close()
+                    return
+                if job[0] == "load" and i != loads[-1]:
+                    continue
+                try:
+                    eng.do(job)
+                except Exception as e:
+                    log(f"DS: {job[0]} mislukt: {e}\n{traceback.format_exc()}")
+        elif msg.hwnd is None and msg.message == WM_TIMER:
+            try:
+                eng.poll()
+            except Exception:
+                pass
+        else:
+            user32.TranslateMessage(byref(msg))
+            user32.DispatchMessageW(byref(msg))
+
+
 class DSPlayer:
-    """Vervanger van CachedPlayer (mpv) voor ZoomTV DS."""
+    """Vervanger van CachedPlayer (mpv) voor ZoomTV DS. De echte speler draait in een eigen proces (dshost.py);
+    deze kant stuurt opdrachten en houdt de laatst gemelde stand bij. Lezen wacht dus nooit."""
 
     def __init__(self, video_widget, log=None):
+        import json
+        self._json = json
         self.video = video_widget
         self.log = log or (lambda *a: None)
         self._cache = {"idle-active": True, "pause": False, "volume": 100, "mute": False, "speed": 1.0,
@@ -321,14 +620,13 @@ class DSPlayer:
                        "hwdec-current": "LAV", "track-list": [], "vid": None, "aid": None, "sid": None,
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts = {}
-        self._held = False
-        self._q = queue.Queue()
         self._lock = threading.Lock()
+        self._wlock = threading.Lock()
+        self._proc = None
         self._hwnd = int(video_widget.winId())
         self._size = (0, 0, 1, 1)
+        self._start_host()
         self.geometry_changed()
-        self._thread = threading.Thread(target=self._run, daemon=True, name="directshow")
-        self._thread.start()
         from PySide6.QtCore import QEvent, QObject
 
         class _Watch(QObject):
@@ -338,6 +636,60 @@ class DSPlayer:
                 return False
         self._watch = _Watch()
         video_widget.installEventFilter(self._watch)
+
+    # ---------------------------------------------------------------- speler-proces
+    def _start_host(self):
+        import subprocess
+        import sys
+        here = os.path.dirname(os.path.abspath(__file__))
+        exe = sys.executable
+        console = os.path.join(os.path.dirname(exe), "python.exe")      # python.exe i.p.v. pythonw: zeker stdin/stdout
+        if os.path.basename(exe).lower() == "pythonw.exe" and os.path.exists(console):
+            exe = console
+        self._host_cmd = getattr(self, "_host_cmd", None) or [exe, os.path.join(here, "dshost.py")]
+        err = open(os.path.join(here, "dshost.err"), "ab")
+        self._proc = subprocess.Popen(self._host_cmd + [str(self._hwnd)],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
+                                      creationflags=0x08000000 if os.name == "nt" else 0, cwd=here)   # CREATE_NO_WINDOW
+        threading.Thread(target=self._reader, args=(self._proc,), daemon=True, name="dshost-lezer").start()
+        self.log(f"DS: speler-proces gestart (pid {self._proc.pid})")
+        if getattr(self, "_size", None):
+            self._send(["place", *self._size])
+        for k in ("volume", "mute"):
+            self._send(["set", k, self._cache.get(k)])
+
+    def _reader(self, proc):
+        for line in proc.stdout:
+            try:
+                d = self._json.loads(line)
+            except ValueError:
+                continue
+            if "state" in d:
+                with self._lock:
+                    self._cache.update(d["state"])
+            elif "log" in d:
+                self.log(d["log"])
+        self.log(f"DS: speler-proces gestopt (code {proc.poll()})")
+        with self._lock:
+            self._cache.update({"idle-active": True, "time-pos": None, "core-idle": True})
+
+    def _send(self, job):
+        p = self._proc
+        if p is None or p.poll() is not None:
+            if job and job[0] in ("load", "quit"):
+                if job[0] == "quit":
+                    return
+                self._start_host()         # proces was weg (bv. madVR/LAV gecrasht): opnieuw starten
+                p = self._proc
+            else:
+                return
+        data = (self._json.dumps(job) + "\n").encode("utf-8")
+        with self._wlock:
+            try:
+                p.stdin.write(data)
+                p.stdin.flush()
+            except Exception:
+                pass
 
     # ---------------------------------------------------------------- wat ZoomTV aanroept (zoals CachedPlayer)
     def __bool__(self):
@@ -354,7 +706,7 @@ class DSPlayer:
             return self._cache.get(name)
 
     def hold(self, on):
-        self._held = bool(on)
+        pass
 
     def observe_property(self, *a, **k):
         pass
@@ -364,17 +716,31 @@ class DSPlayer:
 
     def terminate(self):
         """Netjes afsluiten: graaf stoppen en madVR loskoppelen (ZoomTV roept dit aan in een hulpthread)."""
-        self._q.put(("quit",))
-        self._thread.join(5)
+        p = self._proc
+        if p is None:
+            return
+        self._send(["quit"])
+        try:
+            p.stdin.close()
+        except Exception:
+            pass
+        try:
+            p.wait(5)
+        except Exception:
+            p.kill()
 
     def play(self, url):
         with self._lock:
             self._cache.update({"time-pos": None, "duration": None, "idle-active": False, "eof-reached": False,
                                 "core-idle": True, "track-list": [], "video-params": None, "audio-params": None})
-        self._q.put(("load", url))
+        self._send(["load", url])
 
     def command(self, *args):
-        self._q.put(("cmd",) + tuple(str(a) for a in args))
+        a = [str(x) for x in args]
+        if a and a[0] == "stop":
+            with self._lock:
+                self._cache.update({"idle-active": True, "time-pos": None})
+        self._send(["cmd"] + a)
 
     command_async = command
 
@@ -387,9 +753,11 @@ class DSPlayer:
     def __setitem__(self, name, value):
         self._opts[name] = value
         if name in ("pause", "volume", "mute", "speed", "aid", "sid", "vid"):
-            self._q.put(("set", name, value))
+            if isinstance(value, bool):
+                value = "yes" if value else "no"
+            self._send(["set", name, value])
             with self._lock:
-                self._cache[name] = value
+                self._cache[name] = value if name not in ("pause", "mute") else value == "yes"
 
     def __getattr__(self, name):          # onbekende mpv-functies: niets doen in plaats van een fout
         if name.startswith("__"):
@@ -402,247 +770,7 @@ class DSPlayer:
             w, h = self.video.width() * r, self.video.height() * r
         except Exception:
             return
-        self._size = (0, 0, int(w), int(h))
-        self._q.put(("place",))
-
-    # ---------------------------------------------------------------- speler-thread
-    def _set(self, **kw):
-        with self._lock:
-            self._cache.update(kw)
-
-    def _run(self):
-        import comtypes
-        comtypes.CoInitializeEx(comtypes.COINIT_APARTMENTTHREADED)
-        user32 = ctypes.windll.user32
-        msg = ctypes.wintypes.MSG()
-        self.g = None
-        self._last_pos, self._last_pos_t, self._last_poll = None, time.time(), 0
-        try:
-            _com()
-        except Exception:
-            self.log("DS: DirectShow niet beschikbaar:\n" + traceback.format_exc())
-        while True:
-            # Windows-berichten van het madVR-venster afhandelen (dat venster hoort bij deze thread)
-            while user32.PeekMessageW(byref(msg), None, 0, 0, 1):
-                user32.TranslateMessage(byref(msg))
-                user32.DispatchMessageW(byref(msg))
-            try:
-                job = self._q.get(timeout=0.01)
-            except queue.Empty:
-                job = None
-            if job is not None:
-                if job[0] == "quit":
-                    self._close()
-                    break
-                try:
-                    self._do(job)
-                except Exception as e:
-                    self.log(f"DS: {job[0]} mislukt: {e}\n{traceback.format_exc()}")
-            if time.time() - self._last_poll > 0.2:
-                self._last_poll = time.time()
-                try:
-                    self._poll()
-                except Exception:
-                    pass
-
-    def _close(self):
-        if self.g is not None:
-            self.g.close()
-            self.g = None
-        self._set(**{"idle-active": True, "core-idle": True, "time-pos": None, "duration": None,
-                     "paused-for-cache": False, "track-list": [], "video-params": None})
-
-    def _do(self, job):
-        kind = job[0]
-        if kind == "load":
-            # Bij snel zappen staan er misschien al nieuwere opdrachten klaar: alleen de laatste openen
-            url = job[1]
-            pending = []
-            while not self._q.empty():
-                nxt = self._q.get_nowait()
-                if nxt[0] == "load":
-                    url = nxt[1]
-                elif nxt[0] == "cmd" and len(nxt) > 1 and nxt[1] == "stop":
-                    url = None
-                else:
-                    pending.append(nxt)
-            self._close()
-            if url:
-                self._open(url)
-            for p in pending:
-                self._do(p)
-        elif kind == "place":
-            if self.g is not None:
-                self.g.place(*self._size)
-        elif kind == "set":
-            self._apply(job[1], job[2])
-        elif kind == "cmd":
-            self._cmd(job[1:])
-
-    def _open(self, url):
-        self._set(**{"idle-active": False, "core-idle": True})
-        try:
-            self.g = _Graph(url, self._hwnd, self._size, self.log)
-        except Exception as e:
-            self.log(f"DS: openen mislukt: {e}")
-            self.g = None
-            self._set(**{"idle-active": True})
-            return
-        self._apply("volume", self._cache.get("volume", 100))
-        self.g.mc.Run()
-        self._set(**{"seekable": self.g.seekable, "pause": False, "eof-reached": False})
-        self._last_pos, self._last_pos_t = None, time.time()
-        self._refresh_tracks()
-        if self._opts.get("pause") in (True, "yes"):
-            self._apply("pause", True)
-
-    def _apply(self, name, value):
-        g = self.g
-        if name == "pause":
-            on = value in (True, "yes", "1", 1)
-            self._set(pause=on)
-            if g is not None:
-                (g.mc.Pause if on else g.mc.Run)()
-        elif name in ("volume", "mute"):
-            if name == "volume":
-                try:
-                    self._set(volume=float(value))
-                except (TypeError, ValueError):
-                    return
-            else:
-                self._set(mute=value in (True, "yes", "1", 1))
-            if g is not None and g.audio is not None:
-                v = 0 if self._cache.get("mute") else max(0.0, float(self._cache.get("volume") or 0))
-                db100 = -10000 if v <= 0.5 else int(max(-10000, min(0, 2000 * math.log10(min(v, 100) / 100))))
-                try:
-                    g.audio.Volume = db100
-                except Exception:
-                    pass
-        elif name == "speed":
-            try:
-                sp = float(value)
-                self._set(speed=sp)
-                if g is not None:
-                    g.ms.SetRate(sp)
-            except Exception:
-                pass
-        elif name in ("aid", "sid", "vid") and g is not None:
-            kind = {"aid": "audio", "sid": "sub", "vid": "video"}[name]
-            try:
-                tid = int(value)
-            except (TypeError, ValueError):
-                return
-            g.select(kind, tid, self._cache.get("track-list") or [])
-            self._refresh_tracks()
-
-    def _cmd(self, args):
-        if not args:
-            return
-        name, rest = args[0], args[1:]
-        g = self.g
-        if name == "stop":
-            self._close()
-        elif name == "loadfile" and rest:
-            self._do(("load", rest[0]))
-        elif name == "set" and len(rest) >= 2:
-            self._opts[rest[0]] = rest[1]
-            self._apply(rest[0], rest[1])
-        elif name == "cycle" and rest:
-            if rest[0] == "pause":
-                self._apply("pause", not self._cache.get("pause"))
-            elif rest[0] == "mute":
-                self._apply("mute", not self._cache.get("mute"))
-        elif name == "seek" and rest and g is not None and g.seekable:
-            try:
-                val = float(rest[0])
-            except ValueError:
-                return
-            mode = rest[1] if len(rest) > 1 else "relative"
-            cur = (self._cache.get("time-pos") or 0)
-            dur = self._cache.get("duration") or 0
-            if mode.startswith("absolute-percent"):
-                target = dur * val / 100.0
-            elif mode.startswith("absolute"):
-                target = val
-            else:
-                target = cur + val
-            target = max(0.0, min(target, dur - 1 if dur else target))
-            pos = c_longlong(int(target * 1e7))
-            try:
-                g.ms.SetPositions(byref(pos), AM_SEEKING_AbsolutePositioning, None, AM_SEEKING_NoPositioning)
-                self._set(**{"time-pos": target})
-                self._last_pos, self._last_pos_t = target, time.time()
-            except Exception as e:
-                self.log(f"DS: springen mislukt ({e})")
-
-    def _refresh_tracks(self):
-        g = self.g
-        if g is None:
-            return
-        tl = g.tracks()
-        sel = {k: next((t["id"] for t in tl if t["type"] == k and t["selected"]), None) for k in ("video", "audio", "sub")}
-        vp = None
-        if g.bv is not None:
-            try:
-                vp = {"w": int(g.bv.SourceWidth), "h": int(g.bv.SourceHeight)}
-                vp["aspect"] = vp["w"] / vp["h"] if vp["h"] else None
-            except Exception:
-                vp = None
-        fps = None
-        if g.bv is not None:
-            try:
-                tpf = float(g.bv.AvgTimePerFrame)
-                fps = round(1.0 / tpf, 3) if tpf > 0 else None
-            except Exception:
-                pass
-        vname = next((t["title"] for t in tl if t["type"] == "video" and t["selected"]), "")
-        aname = next((t["title"] for t in tl if t["type"] == "audio" and t["selected"]), "")
-        self._set(**{"track-list": tl, "vid": sel["video"], "aid": sel["audio"], "sid": sel["sub"] or False,
-                     "video-params": vp, "audio-params": {"codec": aname} if aname else None,
-                     "container-fps": fps, "video-codec-name": vname.split(",")[0].split("(")[-1].strip() if vname else None,
-                     "audio-codec-name": aname.split("(")[-1].split(",")[0].strip() if "(" in aname else None})
-
-    def _poll(self):
-        g = self.g
-        if g is None:
-            return
-        # gebeurtenissen: einde van de film, of een fout in de stream
-        while True:
-            try:
-                code, p1, p2 = g.ev.GetEvent(0)
-            except Exception:
-                break
-            try:
-                g.ev.FreeEventParams(code, p1, p2)
-            except Exception:
-                pass
-            if code == EC_COMPLETE:
-                self.log("DS: einde bereikt")
-                self._set(**{"eof-reached": True})
-                self._close()
-                return
-            if code in (EC_ERRORABORT, EC_USERABORT):
-                self.log(f"DS: afspelen afgebroken (code {code}, 0x{int(p1) & 0xFFFFFFFF:08X})")
-                self._close()
-                return
-        try:
-            pos = g.ms.GetCurrentPosition() / 1e7
-        except Exception:
-            pos = None
-        dur = None
-        if g.seekable:
-            try:
-                d = g.ms.GetDuration() / 1e7
-                dur = d if d > 0 else None
-            except Exception:
-                pass
-        now = time.time()
-        paused = bool(self._cache.get("pause"))
-        if pos is not None and pos != self._last_pos:
-            self._last_pos, self._last_pos_t = pos, now
-        stalled = (not paused and pos is not None and now - self._last_pos_t > 1.5)
-        self._set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled,
-                     "paused-for-cache": stalled})
-        if not self._cache.get("track-list") or now - getattr(self, "_tracks_t", 0) > 5:
-            self._tracks_t = now
-            self._refresh_tracks()
+        size = (0, 0, int(round(w)), int(round(h)))
+        if size != self._size:
+            self._size = size
+            self._send(["place", *size])

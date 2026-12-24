@@ -28,6 +28,10 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - `dsengine.DSPlayer` gedraagt zich als CachedPlayer: play(), command()/command_async() (stop, seek, set, cycle,
   loadfile), player["x"], cached(), hold(). Alles DirectShow-werk in één STA-thread met eigen berichtenpomp
   (madVR-venster hoort bij die thread). Eerst de bron openen, daarna pas madVR aan het venster hangen.
+  SINDS 24-12 (eerste pc-test): de DirectShow-kant draait in een APART PROCES (`dshost.py`, gestart door DSPlayer,
+  JSON-regels via stdin/stdout). In één proces liep de app vast bij zappen en volledig beeld (geen beeld, wel geluid):
+  het Qt-venster wachtte met de GIL op het madVR-kindvenster, en de Python-thread van dat venster had de GIL nodig.
+  Het host-proces pompt berichten met GetMessage (zonder GIL); opdrachten wekken het met PostThreadMessage(WM_APP).
   'paused-for-cache' = tijd staat > 1,5 s stil tijdens spelen (dan herstart ZoomTV's _buffer_watchdog de zender).
 - Sporen via IAMStreamSelect van LAV Splitter (namen "V:", "A:", "S:"). Volume via IBasicAudio (honderdsten dB).
 
