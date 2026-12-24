@@ -247,20 +247,36 @@ float4 zoomed(float2 pos, float2 size) {
     return c;
 }
 """
+# Lichte versie voor tijdens het schuiven: veel sneller te vertalen, dus geen zichtbaar gat bij het verwisselen.
+_SZ_LIGHT = """
+float4 zoomed(float2 pos, float2 size) {
+    float x = pos.x * 2.0 - 1.0;
+    float2 p = float2((%(a).5f * x + %(b).5f * x * x * x) * 0.5 + 0.5, 0.5 + (pos.y - 0.5) * %(d).5f) * size - 0.5;
+    float2 f = floor(p), w = p - f, m = size - 1.0;
+    float2 u = (clamp(f, 0.0, m) + 0.5) / size, v = (clamp(f + 1.0, 0.0, m) + 0.5) / size;
+    return lerp(lerp(TEX(u), TEX(float2(v.x, u.y)), w.x), lerp(TEX(float2(u.x, v.y)), TEX(v), w.x), w.y);
+}
+"""
 SZ_DX9 = """sampler s0 : register(s0);
 float4 p0 : register(c0);
 #define TEX(uv) tex2Dlod(s0, float4(uv, 0, 0))
-""" + _SZ_BODY + """
+%(body)s
 float4 main(float2 tex : TEXCOORD0) : COLOR { return zoomed(tex, p0.xy); }
 """
 SZ_DX11 = """Texture2D t0_ : register(t0);
 SamplerState s0_ : register(s0);
 cbuffer K : register(b0) { float2 pxy; float2 wh; uint counter; float clock_; float r1; float r2; };
 #define TEX(uv) t0_.SampleLevel(s0_, uv, 0)
-""" + _SZ_BODY + """
+%(body)s
 struct PS_INPUT { float4 Pos : SV_POSITION; float2 Tex : TEXCOORD; };
 float4 main(PS_INPUT i) : SV_Target { return zoomed(i.Tex, wh); }
 """
+
+
+def sz_code(key, light, dx11):
+    a, c = key
+    body = (_SZ_LIGHT if light else _SZ_BODY) % {"a": a, "b": 1 - a, "c": c, "d": 1 - c}
+    return ((SZ_DX11 if dx11 else SZ_DX9) % {"body": body}).encode()
 
 
 def sz_params(win_aspect, vid_aspect, z):
@@ -326,6 +342,7 @@ class _Graph:
         self.owner = owner
         self.zoom, self.shader_key, self.win = dict(zoom or ZOOM0), None, (1, 1)
         self.shaders = self.cmd = None
+        self.shader_light, self.shader_t, self.light, self.put_at = False, 0.0, True, None
         self.evr = self.evr_hwnd = None
         X = _com()
         cc = X["comtypes"]
@@ -570,7 +587,10 @@ class _Graph:
                 src = (ctypes.c_float * 4)((l - x) / rw, (t - y) / rh, (r - x) / rw, (b - y) / rh)
                 self.evr.SetVideoPosition(src, (ctypes.c_long * 4)(round(l), round(t), round(r), round(b)))
             else:
-                self.bv.SetDestinationPosition(round(x), round(y), max(1, round(rw)), max(1, round(rh)))
+                at = (round(x), round(y), max(1, round(rw)), max(1, round(rh)), w, h)
+                if at != self.put_at:                   # zelfde plek nog eens zetten laat het beeld ook opnieuw opbouwen
+                    self.bv.SetDestinationPosition(*at[:4])
+                    self.put_at = at
         except Exception as e:
             self.log(f"DS: beeld plaatsen: {e}")
         self.laid = (w, h, round(va, 4))
@@ -578,21 +598,34 @@ class _Graph:
         key = sz and (round(sz[0], 3), sz[1])
         if key == self.shader_key or self.shaders is None:
             return
+        # Kort na elkaar (schuif, venster dat groter wordt): licht; settle() zet daarna de scherpe versie.
+        now = time.time()
+        self._put_shader(key, bool(self.light and key and self.shader_key and now - self.shader_t < 0.6))
+
+    def settle(self):
+        """Schuif staat stil: van de lichte naar de scherpe Superzoom."""
+        if self.shader_light and time.time() - self.shader_t > 0.5:
+            self._put_shader(self.shader_key, False)
+
+    def _put_shader(self, key, light):
+        t = time.perf_counter()
+        self.shader_light, self.shader_t = light, time.time()
         try:
             if self.renderer == "madvr":
                 self.shaders.ClearPixelShaders(1)
                 if key:
-                    self.shaders.AddPixelShader((SZ_DX9 % {"a": key[0], "c": key[1]}).encode(), b"ps_3_0", 1, None)
+                    self.shaders.AddPixelShader(sz_code(key, light, False), b"ps_3_0", 1, None)
             else:
                 self.shaders.Flt_SetBool(b"cmd_clearPostScaleShaders", True)
                 if key:
-                    code = (SZ_DX11 % {"a": key[0], "c": key[1]}).encode()
+                    code = sz_code(key, light, True)
                     name = "Superzoom".encode("utf-16-le")
                     buf = b"NAME" + len(name).to_bytes(4, "little") + name + b"CODE" + len(code).to_bytes(4, "little") + code
                     self.shaders.Flt_SetBin(b"cmd_addPostScaleShader", ctypes.cast(ctypes.create_string_buffer(buf), c_void_p),
                                             len(buf))
             self.shader_key = key
-            self.log(f"DS: Superzoom {'aan ' + str(key) if key else 'uit'}")
+            self.log(f"DS: Superzoom {'aan ' + str(key) if key else 'uit'}{' (licht)' if light else ''} "
+                     f"in {(time.perf_counter() - t) * 1000:.0f} ms")
         except Exception as e:
             self.shader_key = key                       # niet eindeloos opnieuw proberen
             self.log(f"DS: Superzoom-shader mislukt ({e})")
@@ -934,6 +967,12 @@ class _Engine:
             self.suspend()
         elif kind == "resume":
             self.resume()
+        elif kind == "proef" and self.g is not None:     # tests/schuiftest.py
+            self.g.light = bool(job[1])
+            if len(job) > 2:
+                self.g.shaders.ClearPixelShaders(1)
+                self.g.shaders.AddPixelShader(job[2].encode(), b"ps_3_0", 1, None)
+                self.g.bv.SetDestinationPosition(*job[3])
         elif kind == "record":
             self.record(*job[1:3])
         elif kind == "zoom":
@@ -1153,6 +1192,7 @@ class _Engine:
             pos = g.ms.GetCurrentPosition() / 1e7
         except Exception:
             pos = None
+        g.settle()
         self._check_bars()
         if self.rec is not None and self.rec.error:
             self.set(**{"ds-rec-error": self.rec.error})
@@ -1320,6 +1360,7 @@ class DSPlayer:
                        "hwdec-current": "LAV", "track-list": [], "vid": None, "aid": None, "sid": None,
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded = {}, False
+        self.on_text = None                         # on_text(tekst, ms): korte melding in beeld
         self.on_hdr, self.hdr_on = None, False      # on_hdr("pq"/"hlg"/"sdr"): beeldtype al bekend tijdens het openen
         self.rec_ago = 0.0                          # opname: zoveel s vóór live beginnen (None = vanaf wat je ziet)
         self._lock = threading.Lock()
@@ -1534,6 +1575,10 @@ class DSPlayer:
 
     def command(self, *args):
         a = [str(x) for x in args]
+        if a[:1] == ["show-text"]:
+            if self.on_text and len(a) > 1:
+                self.on_text(a[1], int(float(a[2])) if len(a) > 2 else 2000)
+            return
         if a[:1] == ["sub-add"]:
             self.subs.add_file(a[1], a[3] if len(a) > 3 else "", a[2:3] != ["auto"])
             return

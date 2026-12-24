@@ -51,6 +51,7 @@ def ds_log(text):
 
 class _HdrSignal(QObject):
     kind = Signal(str)
+    text = Signal(str, int)
 
 
 class _NoMpv:
@@ -72,6 +73,10 @@ def init_player(self):
     self._hdr_signal = _HdrSignal()                 # van de leesthread naar het venster
     self._hdr_signal.kind.connect(lambda k: _on_hdr(self, k))
     self.player.on_hdr = self._hdr_signal.kind.emit
+    import dsosd
+    self._msg_osd = dsosd.MessageOsd(self)
+    self._hdr_signal.text.connect(self._msg_osd.message)
+    self.player.on_text = self._hdr_signal.text.emit
     self.player.warm(self.s.get("xt_server"))
     self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
     try:
@@ -140,9 +145,28 @@ def _update_superzoom(self):
 _orig_set_zoom = M.set_zoom
 
 
+def _sz_osd(self):
+    self.osd(f"Superzoom {self.s['superzoom_strength']}%  ·  bijsnijden {self.s['superzoom_crop']}%", 1800)
+
+
+def _with_sz_osd(fn):
+    """Na elke wijziging van Superzoom (schuif, toets, menu) kort linksboven de stand tonen."""
+    def run(self, *a, **k):
+        fn(self, *a, **k)
+        _sz_osd(self)
+    return run
+
+
+for _name in ("set_superzoom_strength", "set_superzoom_crop", "superzoom_strength", "superzoom_crop"):
+    if hasattr(M, _name):
+        setattr(M, _name, _with_sz_osd(getattr(M, _name)))
+
+
 def _set_zoom(self, mode, *a, **k):
     _orig_set_zoom(self, mode, *a, **k)
     self.update_superzoom()
+    if self.zoom_mode == 1 and not k.get("quiet"):
+        _sz_osd(self)
     if self.zoom_mode == 1 and not k.get("quiet") and (self.s.get("ds_renderer") or "madvr") == "evr":
         self.osd("Superzoom werkt met madVR en MPC Video Renderer, niet met EVR", 4000)
 

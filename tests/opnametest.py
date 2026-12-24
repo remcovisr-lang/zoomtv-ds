@@ -171,3 +171,6 @@ try:
 except Exception:
     import traceback
     log("FOUT " + traceback.format_exc())
+if "schuif" in sys.argv:
+    import subprocess
+    subprocess.Popen([sys.executable, os.path.join(HERE, "tests", "schuiftest.py")])
