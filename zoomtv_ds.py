@@ -45,7 +45,7 @@ _first_start()
 
 import zoomtv as Z                                  # noqa: E402
 import dsengine                                     # noqa: E402
-from PySide6.QtCore import QObject, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -120,7 +120,12 @@ def init_player(self):
         self.tray = None
     self.remote = None
     self.apply_remote(quiet=True)
-    self.updater = None                    # ZoomTV DS werkt (nog) niet zichzelf bij
+    try:                                   # eigen updater.py: kijkt naar latest-ds.json, nooit naar het gewone ZoomTV
+        from updater import Updater
+        self.updater = Updater(self, config.DS_VERSION, FROZEN)
+        QTimer.singleShot(45000, lambda: self.updater and self.updater.check())
+    except Exception:
+        self.updater = None
 
 
 def _awake_state(self):
@@ -451,6 +456,65 @@ def _copy_diagnosis(self):
 M.copy_diagnosis = _copy_diagnosis
 
 
+def _real_fullscreen(self):
+    """Beslaat het venster volgens Windows echt het hele scherm (dus ook de taakbalk)?"""
+    if not self.isFullScreen():
+        return False
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes as wt
+        u, r = ctypes.WinDLL("user32"), wt.RECT()
+
+        class MI(ctypes.Structure):
+            _fields_ = [("cb", wt.DWORD), ("mon", wt.RECT), ("work", wt.RECT), ("fl", wt.DWORD)]
+        mi = MI(ctypes.sizeof(MI))
+        u.MonitorFromWindow.argtypes, u.MonitorFromWindow.restype = [wt.HWND, wt.DWORD], wt.HANDLE
+        u.GetMonitorInfoW.argtypes, u.GetWindowRect.argtypes = [wt.HANDLE, ctypes.c_void_p], [wt.HWND, ctypes.c_void_p]
+        h = wt.HWND(int(self.winId()))
+        u.GetWindowRect(h, ctypes.byref(r))
+        u.GetMonitorInfoW(u.MonitorFromWindow(h, 2), ctypes.byref(mi))
+        m = mi.mon
+        return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom - 2
+    except Exception:
+        return True
+
+
+def _show_initial(self):
+    """Volledig scherm meteen bij het openen, en in de eerste seconden nakijken of het zo gebleven is (24-12: het venster
+    kwam gemaximaliseerd op, pas na F11 echt volledig scherm)."""
+    mode = self.start_mode()
+    if mode != "fullscreen":
+        ds_log(f"venster bij het starten: {mode} (instelling: {self.s.get('start_mode', 'window')})")
+        return _orig_show_initial(self)
+    self._geo_before_fs, self._was_max_w = self.saveGeometry(), self.isMaximized()
+    self._fs_guard = True
+    self.showFullScreen()
+    self.go("home")
+
+    def look(n):
+        if not self._fs_guard or self.player_mode or not self.isVisible() or self.isMinimized():
+            return
+        ok = _real_fullscreen(self)
+        if not ok or n == 0:
+            ds_log(f"venster bij het starten: volledig scherm {'goed' if ok else f'nog niet (Qt: {self.isFullScreen()}), opnieuw'}")
+        if not ok:
+            self.setWindowState(Qt.WindowNoState)
+            self.showFullScreen()
+    for n, ms in enumerate((600, 1500, 3000, 6000)):
+        QTimer.singleShot(ms, lambda n=n: look(n))
+
+
+def _toggle_window_fs(self):
+    self._fs_guard = False                       # de gebruiker kiest zelf: niet meer mee bemoeien
+    _orig_toggle_fs(self)
+
+
+_orig_show_initial, _orig_toggle_fs = M.show_initial, M.toggle_window_fs
+M.show_initial, M.toggle_window_fs = _show_initial, _toggle_window_fs
+
+
 def _also_log_errors():
     """Fouten ook in directshow.log (naast crash.log/fouten.log van ZoomTV in %APPDATA%)."""
     import threading
@@ -496,7 +560,7 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(Z.T.STYLESHEET)
     app._titlebar = Z.TitleBarColor(app)
-    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtCore import QEvent
 
     class _MadvrKeys(QObject):
         """Ctrl+J (madVR-gegevens aan/uit) aan madVR geven; ZoomTV zelf gebruikt Ctrl+J niet."""

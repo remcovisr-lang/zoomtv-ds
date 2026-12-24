@@ -685,7 +685,7 @@ class SettingsDialog(QDialog):
         st.setToolTip("Test decoder, RTX VSR, HDR, geluid, monitor en verbinding, met advies per onderdeel")
         st.clicked.connect(lambda: parent.open_selftest() if hasattr(parent, "open_selftest") else None)
         f.addRow("Zelftest:", st)
-        self.upd_cb = QCheckBox("Dagelijks controleren of er een nieuwe versie van ZoomTV is")
+        self.upd_cb = QCheckBox("Dagelijks controleren of er een nieuwe versie van ZoomTV DS is")
         self.upd_cb.setChecked(bool(s.get("update_check", True)))
         f.addRow("Bijwerken:", self.upd_cb)
 

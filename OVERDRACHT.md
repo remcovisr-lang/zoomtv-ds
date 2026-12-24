@@ -155,6 +155,15 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Eigen AppId en map (`%LOCALAPPDATA%\Programs\ZoomTV DS`), raakt ZoomTV niet. Speler = `ZoomTV DS speler.exe` (console, zonder venster).
 - Geïnstalleerd staan directshow.log en dshost.err in `%APPDATA%\ZoomTV DS`; "Diagnose kopiëren" bevat ze.
 - start.bat blijft bruikbaar (zelfde instellingen), handig om nieuwe dingen te proberen vóór een uitgave.
-- Automatisch bijwerken zit er nog niet in.
+- Automatisch bijwerken: zie hieronder (vanaf 1.0.2).
 - 1.0.1 (24-12, 18:55): schermbeveiliging sprong aan tijdens kijken (madVR/LAV houden het scherm niet wakker, mpv wel). `_keep_awake` in
   zoomtv_ds.py: SetThreadExecutionState; spelen = scherm aan, opname/geminimaliseerd = pc wakker, pauze/gestopt = vrij.
+- 1.0.2 (24-12, 19:00): volledig scherm bij het starten kwam bij de gebruiker gemaximaliseerd op; `_show_initial` opent nu direct
+  volledig scherm en kijkt 6 s lang na via Windows zelf (`_real_fullscreen`). Logboek: "venster bij het starten: ...".
+
+## Uitgeven en automatisch bijwerken (vanaf 1.0.2)
+- Eigen `updater.py`: kijkt 1x per dag (en via het menu) naar `latest-ds.json` in de openbare repo `remcovisr-lang/zoomtv-releases`.
+- Uitgeven: DS_VERSION ophogen, bouw_installer.bat op de pc, exe ophalen (device_stage_files), in zoomtv-releases zetten met
+  `latest-ds.json` (version, notes, url, size, sha256), orphan-commit + force push. ALTIJD de nieuwste ZoomTV-installer en `latest.json` laten staan,
+  en omgekeerd bij een ZoomTV-uitgave de DS-bestanden laten staan. Alleen de nieuwste installer van elk bewaren.
+- Bijwerken stopt eerst het speler-programma, start dan de installer stil; die start ZoomTV DS weer.

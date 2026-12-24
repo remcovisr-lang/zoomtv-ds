@@ -24,7 +24,7 @@ UninstallDisplayName=ZoomTV DS
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -47,6 +47,8 @@ Name: "{userdesktop}\ZoomTV DS"; Filename: "{app}\ZoomTV DS.exe"; WorkingDir: "{
 
 [Run]
 Filename: "{app}\ZoomTV DS.exe"; Description: "ZoomTV DS nu starten"; Flags: nowait postinstall skipifsilent
+; automatisch bijwerken (stille installatie vanuit ZoomTV DS): daarna de nieuwe versie weer starten
+Filename: "{app}\ZoomTV DS.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [Code]
 { madVR en LAV komen uit het K-Lite Codec Pack; zonder die filters is er geen beeld. Alleen waarschuwen. }

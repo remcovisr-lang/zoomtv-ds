@@ -1,10 +1,10 @@
-"""ZoomTV - automatisch bijwerken.
+"""ZoomTV DS - automatisch bijwerken.
 
-Kijkt (op de achtergrond, hooguit één keer per dag) of er op GitHub een nieuwere versie van ZoomTV staat.
+Kijkt (op de achtergrond, hooguit één keer per dag) of er op GitHub een nieuwere versie van ZoomTV DS staat.
 De installers staan als 'release' in de openbare repository RELEASES_REPO (alleen de installers, niet de
 code). Is er een nieuwere versie, dan verschijnt er een vraag: nu bijwerken, later, of deze versie overslaan.
-Bijwerken = installer downloaden naar de tijdelijke map en stil starten; ZoomTV sluit dan af en start
-na het installeren vanzelf opnieuw. Je instellingen (in %APPDATA%\\ZoomTV) blijven gewoon staan.
+Bijwerken = installer downloaden naar de tijdelijke map en stil starten; ZoomTV DS sluit dan af en start
+na het installeren vanzelf opnieuw. Je instellingen (in %APPDATA%\\ZoomTV DS) blijven gewoon staan.
 """
 import json
 import os
@@ -18,10 +18,8 @@ from PySide6.QtCore import QObject, Signal, Qt
 from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 RELEASES_REPO = "remcovisr-lang/zoomtv-releases"
-API_URL = f"https://api.github.com/repos/{RELEASES_REPO}/releases/latest"
-# Tweede manier (zonder GitHub-'releases'): een klein bestand latest.json in de repository, met de installer
-# ernaast. Dit is wat Claude bijwerkt na elke nieuwe versie.
-JSON_URL = f"https://raw.githubusercontent.com/{RELEASES_REPO}/main/latest.json"
+# latest-ds.json staat in dezelfde openbare repository als ZoomTV (die gebruikt latest.json), met de installer ernaast.
+JSON_URL = f"https://raw.githubusercontent.com/{RELEASES_REPO}/main/latest-ds.json"
 CHECK_EVERY = 24 * 3600
 
 
@@ -37,7 +35,7 @@ def is_newer(remote, local):
 
 
 def _get_json(url, timeout):
-    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "ZoomTV-updater",
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "ZoomTV-DS-updater",
                                                "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
@@ -55,22 +53,7 @@ def fetch_latest(timeout=15):
                         page=f"https://github.com/{RELEASES_REPO}")
     except Exception:
         pass
-    try:
-        rel = _from_release(_get_json(API_URL, timeout))
-    except Exception:
-        rel = None
-    if rel and (best is None or is_newer(rel["version"], best["version"])):
-        best = rel
-    return best
-
-
-def _from_release(data):
-    asset = next((a for a in data.get("assets", []) if str(a.get("name", "")).lower().endswith(".exe")), None)
-    if not asset:
-        return None
-    return dict(version=data.get("tag_name") or data.get("name") or "", notes=(data.get("body") or "").strip(),
-                url=asset.get("browser_download_url"), size=int(asset.get("size") or 0), sha256="",
-                page=data.get("html_url") or "")
+    return best                     # niet naar de GitHub-'releases' kijken: die zijn van het gewone ZoomTV
 
 
 class _Sig(QObject):
@@ -134,9 +117,9 @@ class Updater(QObject):
         if not manual and s.get("update_skip") == ver:
             return
         box = QMessageBox(self.main)
-        box.setWindowTitle("Nieuwe versie van ZoomTV")
+        box.setWindowTitle("Nieuwe versie van ZoomTV DS")
         box.setIcon(QMessageBox.Information)
-        box.setText(f"<b>ZoomTV {ver}</b> is beschikbaar (je hebt {self.version}).")
+        box.setText(f"<b>ZoomTV DS {ver}</b> is beschikbaar (je hebt {self.version}).")
         if info.get("notes"):
             box.setInformativeText(info["notes"][:1200])
         now_b = box.addButton("Nu bijwerken", QMessageBox.AcceptRole)
@@ -149,28 +132,28 @@ class Updater(QObject):
         elif box.clickedButton() is now_b:
             if not self.frozen:
                 QMessageBox.information(self.main, "Bijwerken",
-                                        "Je draait ZoomTV vanuit de broncode (start.bat). Haal de nieuwe versie "
-                                        f"op via GitHub of bouw hem met bouw_exe.bat.\n\n{info.get('page', '')}")
+                                        "Je draait ZoomTV DS met start.bat. Start de geïnstalleerde ZoomTV DS om bij te werken, of haal de installer "
+                                        f"op via GitHub.\n\n{info.get('page', '')}")
                 return
             self._download(info, ver)
 
     # ---------------------------------------------------------------- downloaden en installeren
     def _download(self, info, ver):
-        if not self.main.confirm_switch(None, "bijwerken (ZoomTV sluit daarna af)"):
+        if not self.main.confirm_switch(None, "bijwerken (ZoomTV DS sluit daarna af)"):
             return
         self._cancel = False
-        dlg = QProgressDialog(f"ZoomTV {ver} downloaden…", "Annuleren", 0, max(1, info.get("size") or 1), self.main)
+        dlg = QProgressDialog(f"ZoomTV DS {ver} downloaden…", "Annuleren", 0, max(1, info.get("size") or 1), self.main)
         dlg.setWindowTitle("Bijwerken")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(0)
         dlg.canceled.connect(lambda: setattr(self, "_cancel", True))
         dlg.show()
         self._dlg = dlg
-        path = os.path.join(tempfile.gettempdir(), f"ZoomTV-Setup-{ver}.exe")
+        path = os.path.join(tempfile.gettempdir(), f"ZoomTV-DS-Setup-{ver}.exe")
 
         def work():
             try:
-                req = urllib.request.Request(info["url"], headers={"User-Agent": "ZoomTV-updater"})
+                req = urllib.request.Request(info["url"], headers={"User-Agent": "ZoomTV-DS-updater"})
                 tmp = path + ".part"
                 with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
                     total = int(r.headers.get("Content-Length") or info.get("size") or 0)
@@ -219,6 +202,10 @@ class Updater(QObject):
             self._dlg.close()
             self._dlg = None
         import subprocess
+        try:                       # eerst het speler-programma stoppen, anders is dat bestand nog in gebruik
+            self.main.player.terminate()
+        except Exception:
+            pass
         try:
             # stil installeren; de installer sluit ZoomTV netjes af en start de nieuwe versie daarna zelf
             subprocess.Popen([path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
