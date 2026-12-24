@@ -39,19 +39,20 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - 24-12-2026: eerste versie van de echte app (stap 1). Op Linux getest met een nagebootste speler (zappen, pauze,
   menu, film, zoeken, stoppen: geen fouten). Nog NIET op de pc getest met echte DirectShow.
 
-## Openstaand probleem (24-12-2026, eind van de middag): live zenders openen onbetrouwbaar
-- Werkt: beeld + geluid, zappen, geen vastlopers meer (sinds het aparte speler-proces), films starten.
-- Probleem: LAV Splitter Source vindt bij live zenders vaak ALLEEN het audiospoor (log: `uitgangen: Audio=ja`),
-  ook na opnieuw openen. Dezelfde zender gaat de ene keer goed, de andere keer niet. Openen duurt vaak precies
-  ~11,5 s (een time-out ergens?) of 0,2-0,5 s. Met mpv (ZoomTV) hebben deze zenders dit probleem niet.
-- Geprobeerd zonder effect: registerwaarde HKCU\Software\LAV\Splitter\NetworkStreamAnalysisDuration = 5000
-  (open blijft 0,4 s: de naam klopt waarschijnlijk niet, of LAV gebruikt hem hier niet). Opnieuw openen (1x).
-- Ideeën voor de volgende sessie: (1) LAV Splitter via zijn eigen interface (ILAVFSettings) instellen i.p.v. het
-  register; (2) de stream zelf openen (een klein lokaal doorgeefluik in Python dat vanaf de eerste PAT/PMT +
-  keyframe doorgeeft, of ffmpeg-remux naar een lokale pipe) en LAV vanaf localhost laten lezen; (3) testen of
-  MPC-HC (interne LAV) dezelfde zender wel betrouwbaar opent; (4) de 11,5 s uitzoeken (HTTP-redirect? keep-alive?).
-- Ctrl+J (madVR-gegevens) gaat nu via focus + keybd_event naar madVR; door de gebruiker nog niet bevestigd.
-- Diagnose in directshow.log: 'na openen' / '3 s na start' geeft positie/grootte van het madVR-venster (die klopte).
+## Live zenders openen: opgelost op 24-12-2026 (avond)
+- Alleen geluid: streams beginnen midden in een beeldreeks; LAV liet dan het beeldspoor weg. `tsrelay.py` (lokaal
+  doorgeefluik in het speler-proces) haalt de stream zelf op en geeft door vanaf PAT/PMT + eerste beeld met SPS.
+  Films gaan er ook door (Range, nooit 2 verbindingen tegelijk). Op de pc gemeten: 18 van 18 starts met beeld.
+- Na zappen soms niets: WM_APP-wekberichten raakten zoek in de berichtenlus van madVR/COM. Nu kijkt de lus altijd.
+- Wachten van 2/6/11 s: DNS-opzoeking op de pc van de gebruiker (VPN PrivadoVPN draait; oorzaak niet bewezen).
+  `tsrelay.Dns` onthoudt adressen. NOG NIET op de pc gemeten. Speelt waarschijnlijk ook in de gewone ZoomTV (mpv).
+- LAV-registerwaarde van eerder wordt bij de start weer verwijderd (`_undo_lav_setting`).
+- Beeldweergave (rechtsklik > Beeldweergave, `ds_renderer`): madVR, MPC Video Renderer, EVR; alle drie op de pc met beeld.
+  EVR+ (custom presenter) is alleen ingebouwd in MPC-HC/ProgDVB en niet los te laden.
+- Zelftest: `dstest.bat` -> `dstest.log` (kijkt in het venster of er echt beeld is). Eerst die draaien, dan pas de
+  gebruiker laten testen.
+- Afspraak met de gebruiker: na deze stap madVR vergelijken met ZoomTV. Ziet hij geen duidelijk verschil, dan stoppen
+  en in ZoomTV een knop "Openen in MPC-HC" voor films maken.
 
 ## Plan
 1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.
