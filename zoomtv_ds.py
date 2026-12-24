@@ -615,6 +615,22 @@ def _also_log_errors():
     sys.excepthook, threading.excepthook = hook, thook
 
 
+def _dark_palette(app):
+    """Donkere basiskleuren voor alles wat zelf geen stijl heeft: met een licht Windows-thema werd zoiets wit."""
+    from PySide6.QtGui import QColor, QPalette
+    T, P = Z.T, QPalette
+    p = P()
+    for role, col in ((P.Window, T.BG), (P.Base, T.PANEL), (P.AlternateBase, T.PANEL2), (P.Button, T.PANEL2), (P.ToolTipBase, T.PANEL2),
+                      (P.WindowText, T.TEXT), (P.Text, T.TEXT), (P.ButtonText, T.TEXT), (P.ToolTipText, T.TEXT),
+                      (P.BrightText, "#ffffff"), (P.PlaceholderText, T.MUTED), (P.Highlight, T.ACCENT2), (P.HighlightedText, "#ffffff"),
+                      (P.Light, T.HOVER), (P.Midlight, T.PANEL2), (P.Mid, T.LINE), (P.Dark, T.BG), (P.Shadow, "#000000"),
+                      (P.Link, T.ACCENT)):
+        p.setColor(role, QColor(col))
+    for role in (P.WindowText, P.Text, P.ButtonText):
+        p.setColor(P.Disabled, role, QColor(T.MUTED))
+    app.setPalette(p)
+
+
 def main():
     try:
         if os.path.exists(DS_LOG) and os.path.getsize(DS_LOG) > 2_000_000:
@@ -641,6 +657,7 @@ def main():
             app.setWindowIcon(QIcon(p))
             break
     app.setStyle("Fusion")
+    _dark_palette(app)
     app.setStyleSheet(Z.T.STYLESHEET)
     app._titlebar = Z.TitleBarColor(app)
     from PySide6.QtCore import QEvent

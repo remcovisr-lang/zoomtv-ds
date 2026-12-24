@@ -173,6 +173,14 @@ class SecondWindow(QWidget):
         self.list.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.status = QLabel("", pn)
         self.status.setWordWrap(True)
+        pop = (f"QListView {{ background:{T.OSD_SOLID}; color:{T.TEXT}; border:1px solid {T.LINE}; outline:0; padding:4px; }}"
+               f"QListView::item {{ padding:6px 10px; border-radius:6px; }}"
+               f"QListView::item:hover {{ background:rgba(255,255,255,28); }}"
+               f"QListView::item:selected {{ background:{T.SEL_BG}; color:{T.SEL_TEXT}; }}")
+        for box in (self.acc_box, self.grp_box):          # uitklaplijst is een eigen venster; was wit met onleesbare tekst
+            box.view().setStyleSheet(pop)
+            box.view().window().setStyleSheet(f"background:{T.OSD_SOLID}; border:none;")
+            box.setMaxVisibleItems(18)
         for x in (self.acc_box, self.find, self.grp_box):
             v.addWidget(x)
         v.addWidget(self.list, 1)

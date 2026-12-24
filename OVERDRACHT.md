@@ -189,3 +189,5 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Getest op de pc 19:28 en 19:30: twee madVR-spelers tegelijk op beide schermen goed (geluid wisselen, zappen, groot/klein, sluiten 1,6 s). De
   'FOUT groot' in die logs kwam door de nep-provider van de test (begon opnieuw bij een tweede kijker); hersteld, bewezen met een losse proef.
 - Sluiten: altijd eerst het speler-proces, dan pas het venster (anders 20 s vast: venster en madVR wachten op elkaar).
+- 1.1.1 (24-12, 19:55): uitklaplijsten in het tweede beeld waren wit met onleesbare tekst (stijl `QListView transparent` + licht palet). Eigen stijl voor
+  de uitklapvensters en `_dark_palette(app)`: donkere basiskleuren voor alles zonder eigen stijl. Gebruiker: twee providers tegelijk werkt.
