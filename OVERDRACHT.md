@@ -170,3 +170,7 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Bijwerken stopt eerst het speler-programma, start dan de installer stil; die start ZoomTV DS weer.
 - 1.0.3 (24-12, 19:10): 'volledig scherm bij het starten' deed niets doordat start_mode standaard "window" is (en dan gemaximaliseerd
   terugkomt). `_show_initial` zet hem eenmalig op "fullscreen" (`ds_fs_default`). bouw_installer.bat opent de installer niet meer zelf.
+
+## Stand 24-12-2026, 19:08
+- 1.0.3 staat openbaar; gebruiker meldt "lijkt oki" (volledig scherm bij starten / bijwerken). Screensaver-oplossing nog niet apart bevestigd.
+- Volgende punten: beeld-in-beeld (alleen bij 2 verbindingen), beeld-ondertitels (PGS/DVB) en teletekst, trage DNS (11 s, PrivadoVPN?).
