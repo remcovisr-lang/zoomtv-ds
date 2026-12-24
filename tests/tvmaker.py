@@ -131,7 +131,7 @@ def events(tekst=tekst):
         u=[header(0x888,c6=1)]+([x26(0x888,ex)] if ex else [])+[rowp(0x888,r,b'\x0d'+c+b'\x0b\x0b'+x+b'\x0a\x0a') for r,c,x in rows]+[header(0x8FF)]
         E.append((t,0x201,ttxpes(u)))
     sub(3,[(20,b'\x07',b'Goedenavond dames en heren')]); sub(5.5,[])
-    sub(7,[(18,b'\x03',b'Dit is een gele regel'),(20,b'\x06',b'en dit een blauwe, met cafe')],[(20,29,0x12,0x65)]) ; sub(9.5,[]); sub(12,[(2,b'\x07',b'Bovenin het beeld: geiser')]); sub(15,[])
+    sub(7,[(18,b'\x03',b'Dit is een gele regel'),(20,b'\x06',b'en dit een blauwe, met cafe')],[(20,31,0x12,0x65)]) ; sub(9.5,[]); sub(12,[(2,b'\x07',b'Bovenin het beeld: geiser')]); sub(15,[])
     # gewone pagina's
     def page(num,rows,links=(),sub_=0,ex=()):
         return [header(num,sub_,txt=b'\x02NOS-TT %x \x03do 24 dec\x07 20:15:00'%num)]+[x27(num,list(links))]*bool(links)+([x26(num,ex)] if ex else [])+[rowp(num,r,x) for r,x in rows]

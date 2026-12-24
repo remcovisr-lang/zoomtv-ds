@@ -205,3 +205,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Tests: `tests/test_tvsubs.py` (coders in `tests/tvmaker.py` staan los van de decoders; ffmpeg toont die testzender ook goed), op de pc
   `tests\teleteksttest.bat` -> ttxtest.log.
 - Nog onbekend: of de providers van de gebruiker DVB-ondertitels/teletekst doorgeven. Het logboek meldt per zender "in deze zender: ...".
+- Op de pc getest 20:38: 9/9 goed (DVB, 888 in kleur, lezer, NOS via internet). 1.2.0 uitgegeven 24-12, 20:45. Nog niet bevestigd met echte zenders.
