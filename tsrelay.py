@@ -137,7 +137,7 @@ class TsStart:
 
     def __init__(self):
         self.rest = b""
-        self.pat = self.pmt_pid = self.vpid = self.kind = None
+        self.pat = self.pmt_pid = self.vpid = self.kind = self.apid = None
         self.pmt, self.pmt_new, self.pmt_sec = b"", b"", b""
         self.no_video = self.started = False
         self.held = bytearray()          # alles sinds het begin van het huidige beeld
@@ -216,6 +216,8 @@ class TsStart:
         while i + 5 <= len(s):
             if s[i] in VIDEO_TYPES and found is None:
                 found = (VIDEO_TYPES[s[i]], (s[i + 1] & 0x1F) << 8 | s[i + 2])
+            elif s[i] in (0x03, 0x04, 0x0F, 0x11, 0x81, 0x87) and self.apid is None:
+                self.apid = (s[i + 1] & 0x1F) << 8 | s[i + 2]
             i += 5 + ((s[i + 3] & 0x0F) << 8 | s[i + 4])
         if found:
             self.kind, self.vpid = found
@@ -381,6 +383,7 @@ class Live:
                 self.store = tsstore.Store()
                 if start.kind:
                     self.index = tsstore.Index(start.kind, start.vpid, _has_key)
+                    self.index.apid = start.apid
                     try:
                         import tssubs
                         if self.subs and start.pmt_sec:

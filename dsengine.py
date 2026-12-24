@@ -843,6 +843,38 @@ class _Graph:
                     self.log(f"DS: spoor kiezen mislukt ({e})")
 
 
+class Refill:
+    """Live loopt de buffer leeg (provider levert te traag, of de klok van de geluidskaart loopt iets sneller dan die van de zender):
+    zonder ingrijpen blijft het beeld dan haperen, want elk beeld komt net te laat. Dus: één keer even stilzetten tot er weer
+    een voorraadje is. feed() geeft 'stop' (nu stilzetten), 'door' (weer spelen) of None."""
+    LOW, MOST = 0.15, 9.0
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.low, self.since, self.last, self.want, self.hist = 0, 0.0, 0.0, 3.0, []
+
+    def came(self, now):
+        """(zoveel s geleden, zoveel s tv sindsdien binnengekomen)"""
+        return (now - self.hist[0][0], self.hist[-1][1] - self.hist[0][1]) if self.hist else (0.0, 0.0)
+
+    def feed(self, now, margin, end, done, paused):
+        if not self.hist or now - self.hist[-1][0] >= 1:
+            self.hist = [h for h in self.hist if now - h[0] < 20] + [(now, end)]
+        if self.since:
+            if margin >= self.want or done or now - self.since > self.MOST:
+                self.since, self.low, self.last = 0.0, 0, now
+                return "door"
+            return None
+        self.low = self.low + 1 if margin < self.LOW and not done and not paused else 0
+        if self.low < 2:
+            return None
+        self.want = min(8.0, self.want + 2.0) if self.last and now - self.last < 120 else 3.0       # gauw weer leeg: meer voorraad
+        self.since = now
+        return "stop"
+
+
 class _Engine:
     """Draait in het aparte speler-proces (dshost.py): voert opdrachten uit en meldt de stand terug."""
 
@@ -861,6 +893,7 @@ class _Engine:
         self._local = None
         self.rec, self.rec_path, self.rec_url, self._cur = None, "", None, (None,)     # opname: tsrelay.Writer, bestand, zender
         self._bars, self._bars_t, self._bars_n = BarWatch(), 0.0, 0
+        self.refill, self._lag_t = Refill(), 0.0
         self.hdr_kind = ""
         self.hdr_on, self._hdr_ev, self._hdr_asked, self._hdr_at = False, threading.Event(), False, 0.0
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
@@ -1129,6 +1162,8 @@ class _Engine:
     def _started(self, paused):
         self.set(**{"current-vo": RENDERERS.get(self.g.renderer, ("", "geen"))[1]})
         self.apply("volume", self.state.get("volume", 100))
+        self.refill.reset()
+        self._lag_t = time.time() + 30
         self.g.mc.Run()
         self.set(**{"seekable": self.g.seekable, "pause": False})
         self._diag_at = time.time() + 3
@@ -1142,6 +1177,7 @@ class _Engine:
         on = value in (True, "yes", "1", 1, "True", "true")
         if name == "pause":
             self.set(pause=on)
+            self.refill.since, self.refill.low = 0.0, 0
             if g is not None:
                 (g.mc.Pause if on else g.mc.Run)()
         elif name in ("volume", "mute"):
@@ -1159,6 +1195,8 @@ class _Engine:
                     g.audio.Volume = db100
                 except Exception:
                     pass
+        elif name == "ds-refill":                    # alleen voor tests/hapertest.py
+            self.refill.LOW = Refill.LOW if on else -1e9
         elif name == "speed":
             try:
                 sp = float(value)
@@ -1200,6 +1238,7 @@ class _Engine:
             if r is None or (len(rest) > 1 and "percent" in rest[1]):
                 return
             t = val if len(rest) > 1 and rest[1].startswith("absolute") else (self.state.get("time-pos") or 0) + val
+            self.log(f"DS: springen in live, van {r[1] - (self.state.get('time-pos') or r[1]):.1f} naar {max(0.0, r[1] - t):.1f} s achter live")
             self.reopen(max(r[0], t))
         elif name == "seek" and rest and g is not None and g.seekable:
             try:
@@ -1255,6 +1294,23 @@ class _Engine:
                     "video-codec-name": vname.split("(")[-1].split(",")[0].strip() if "(" in vname else None,
                     "audio-codec-name": aname.split("(")[-1].split(",")[0].strip() if "(" in aname else None})
 
+    def _refill(self, g, lv, pos):
+        now, ready = time.time(), lv.index.ready()
+        margin, rf, since = ready - pos, self.refill, self.refill.since
+        do = rf.feed(now, margin, ready, lv.done, bool(self.state.get("pause")))
+        if do == "stop":
+            g.mc.Pause()
+            ago, came = rf.came(now)
+            self.log(f"DS: buffer leeg ({margin:.1f} s): even bijvullen tot {rf.want:.0f} s. "
+                     f"In de laatste {ago:.0f} s kwam er {came:.1f} s tv binnen")
+        elif do == "door":
+            if not self.state.get("pause"):
+                g.mc.Run()
+            self.log(f"DS: bijgevuld in {now - since:.1f} s, voorraad {margin:.1f} s")
+        if now > self._lag_t and not self.state.get("pause"):       # voor de diagnose: loopt de voorraad langzaam leeg?
+            self._lag_t = now + 600
+            self.log(f"DS: voorraad {margin:.1f} s (beeld {lv.index.now - pos:.1f} s)")
+
     def poll(self):
         g = self.g
         if g is None:
@@ -1296,6 +1352,8 @@ class _Engine:
                 pos += lv.play_t
             if r is not None:
                 lv.lag = r[1] - (pos or r[1])
+                if pos is not None:
+                    self._refill(g, lv, pos)
                 self.set(**{"demuxer-cache-state": {"seekable-ranges": [{"start": round(r[0], 1), "end": round(r[1], 1)}],
                                                     "underrun": False, "eof": lv.done},
                             "demuxer-cache-duration": round(max(0.0, r[1] - (pos or 0)), 1)})
@@ -1313,7 +1371,7 @@ class _Engine:
         paused = bool(self.state.get("pause"))
         if pos is not None and pos != self._last_pos:
             self._last_pos, self._last_pos_t = pos, now
-        stalled = not paused and pos is not None and now - self._last_pos_t > 1.5
+        stalled = bool(self.refill.since) or not paused and pos is not None and now - self._last_pos_t > 1.5
         self.set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled, "paused-for-cache": stalled})
         try:                                             # beeldmaat (net) bekend of veranderd: opnieuw plaatsen
             if not g.place_t and getattr(g, "laid", None) != (*g.win, round(g.aspect(), 4)):

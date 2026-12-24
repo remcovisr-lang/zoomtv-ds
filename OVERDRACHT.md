@@ -206,3 +206,11 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   `tests\teleteksttest.bat` -> ttxtest.log.
 - Nog onbekend: of de providers van de gebruiker DVB-ondertitels/teletekst doorgeven. Het logboek meldt per zender "in deze zender: ...".
 - Op de pc getest 20:38: 9/9 goed (DVB, 888 in kleur, lezer, NOS via internet). 1.2.0 uitgegeven 24-12, 20:45. Nog niet bevestigd met echte zenders.
+
+## 1.2.1 (24-12-2026, 22:15): haperen op live tv
+- Melding gebruiker 21:51 (1.1.1, 1 u 41 op dezelfde zender, met opname): beeld ging haperen. Diagnose: voorraad 1,3 s, kort na opnieuw openen op
+  minstens 4 s; de stream kwam dus trager binnen dan nodig. De app vulde nooit bij: na een hik blijft DirectShow dan voorgoed te laat.
+- `dsengine.Refill`: bijna leeg (beeld én geluid, `Index.ready`) -> graaf even op pauze tot er 3 s (gauw weer leeg: 5, 7, 8 s) binnen is, hooguit 9 s.
+  Logboek: "buffer leeg", "bijgevuld", en elke 10 min "voorraad" (loopt die langzaam af = klokverschil met de geluidskaart).
+- Test: `tests/test_buffer.py`, op de pc `tests\hapertest.bat` (eerst oud gedrag, dan met bijvullen) -> hapertest.log.
+- Bijwerken: speler stopt nu in een eigen thread (hing 24-12 19:52 in `updater._on_downloaded`).

@@ -80,6 +80,7 @@ class Index:
 
     def __init__(self, kind, vpid, has_key):
         self.kind, self.vpid, self.has_key = kind, vpid, has_key
+        self.apid, self.a_now = None, None      # geluidsspoor en tot welke tijd dat binnen is
         self.t, self.off, self.now, self.prev = [], [], 0.0, None
         self.rest, self.pos = b"", 0            # pos = plek in de stream van het begin van rest
         self.pes, self.pes_at, self.left = b"", 0, 0
@@ -104,6 +105,8 @@ class Index:
                     self._start(b[i:i + 188], self.pos + i)
                 elif self.left:
                     self._more(b[i:i + 188])
+            elif self.apid is not None and b[i + 1] & 0x40 and (b[i + 1] & 0x1F) << 8 | b[i + 2] == self.apid:
+                self._audio(b[i:i + 188])
             i += 188
         self.rest = b[i:]
         self.pos += i
@@ -135,6 +138,22 @@ class Index:
             self.now = max(self.now, self.raw)
         self.pes, self.pes_at, self.left = d[9 + d[8]:], at, 8
         self._look()
+
+    def _audio(self, p):
+        d = self._pay(p)
+        if self.prev is None or len(d) < 14 or d[:3] != b"\0\0\1" or not d[7] & 0x80:
+            return
+        pts = ((d[9] >> 1 & 7) << 30 | d[10] << 22 | d[11] >> 1 << 15 | d[12] << 7 | d[13] >> 1)
+        dt = (pts - self.prev) & 0x1FFFFFFFF
+        dt = (dt - (1 << 33) if dt >= 1 << 32 else dt) / 90000
+        if -5 < dt < 5:
+            self.a_now = self.raw + dt
+
+    def ready(self):
+        """Tot welke tijd beeld én geluid binnen zijn. Geluid komt in een tv-stream vaak een halve tot hele seconde na het beeld."""
+        if self.a_now is None or self.now - self.a_now > 4:
+            return self.now
+        return min(self.now, self.a_now)
 
     def _more(self, p):
         self.pes += self._pay(p)

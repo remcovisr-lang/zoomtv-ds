@@ -14,8 +14,8 @@ import threading
 import time
 import urllib.request
 
-from PySide6.QtCore import QObject, Signal, Qt
-from PySide6.QtWidgets import QMessageBox, QProgressDialog
+from PySide6.QtCore import QEventLoop, QObject, Signal, Qt
+from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 
 RELEASES_REPO = "remcovisr-lang/zoomtv-releases"
 # latest-ds.json staat in dezelfde openbare repository als ZoomTV (die gebruikt latest.json), met de installer ernaast.
@@ -202,10 +202,13 @@ class Updater(QObject):
             self._dlg.close()
             self._dlg = None
         import subprocess
-        try:                       # eerst het speler-programma stoppen, anders is dat bestand nog in gebruik
-            self.main.player.terminate()
-        except Exception:
-            pass
+        # eerst het speler-programma stoppen, anders is dat bestand nog in gebruik. In een eigen thread, met lopend venster:
+        # madVR ruimt zijn venster op en wacht daarbij op het onze (hing 24-12 19:52 bij het bijwerken).
+        t = threading.Thread(target=self.main.player.terminate, daemon=True, name="speler-stop")
+        t.start()
+        while t.is_alive():
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+            t.join(0.02)
         try:
             # stil installeren; de installer sluit ZoomTV netjes af en start de nieuwe versie daarna zelf
             subprocess.Popen([path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
