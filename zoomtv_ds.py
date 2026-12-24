@@ -164,19 +164,6 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(Z.T.STYLESHEET)
     app._titlebar = Z.TitleBarColor(app)
-    from PySide6.QtCore import QEvent, QObject, Qt
-
-    class _MadvrKeys(QObject):
-        """Ctrl+J (madVR-gegevens aan/uit) doorgeven aan madVR; ZoomTV zelf gebruikt Ctrl+J niet."""
-        def eventFilter(self, obj, e):
-            if e.type() == QEvent.KeyPress and e.key() == Qt.Key_J and e.modifiers() & Qt.ControlModifier:
-                mw = getattr(app, "main_window", None)
-                if mw is not None and getattr(mw, "player", None) is not None:
-                    mw.player.madvr_key(0x4A, True)
-                    return True
-            return False
-    app._madvr_keys = _MadvrKeys()
-    app.installEventFilter(app._madvr_keys)
     w = Z.MainWindow(_NoMpv())
     app.main_window = w
     w.restore_geometry()
