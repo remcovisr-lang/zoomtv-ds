@@ -623,6 +623,7 @@ class DSPlayer:
         self._lock = threading.Lock()
         self._wlock = threading.Lock()
         self._proc = None
+        self._host_cmd = None
         self._hwnd = int(video_widget.winId())
         self._size = (0, 0, 1, 1)
         self._start_host()
@@ -646,7 +647,7 @@ class DSPlayer:
         console = os.path.join(os.path.dirname(exe), "python.exe")      # python.exe i.p.v. pythonw: zeker stdin/stdout
         if os.path.basename(exe).lower() == "pythonw.exe" and os.path.exists(console):
             exe = console
-        self._host_cmd = getattr(self, "_host_cmd", None) or [exe, os.path.join(here, "dshost.py")]
+        self._host_cmd = self._host_cmd or [exe, os.path.join(here, "dshost.py")]
         err = open(os.path.join(here, "dshost.err"), "ab")
         self._proc = subprocess.Popen(self._host_cmd + [str(self._hwnd)],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
@@ -760,7 +761,7 @@ class DSPlayer:
                 self._cache[name] = value if name not in ("pause", "mute") else value == "yes"
 
     def __getattr__(self, name):          # onbekende mpv-functies: niets doen in plaats van een fout
-        if name.startswith("__"):
+        if name.startswith("_"):          # eigen (interne) namen nooit 'verzinnen'
             raise AttributeError(name)
         return lambda *a, **k: None
 
