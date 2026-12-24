@@ -16,8 +16,9 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import tsstore
+
 TS = 188
-MAX_BUF = 48 * 1024 * 1024
 KEY_WAIT = 8.0                       # zo lang op een compleet beeld wachten, daarna alles doorgeven
 VIDEO_TYPES = {0x01: "mpeg1", 0x02: "mpeg2", 0x1B: "h264", 0x24: "hevc"}
 
@@ -214,13 +215,18 @@ def _kill(resp):
 
 
 class Live:
+    """Live zender: haalt de stream op, bewaart hem op schijf (tsstore) en geeft hem door vanaf een gekozen plek."""
+
     def __init__(self, url, ua, log, patience=(25,)):
         self.url, self.ua, self.log, self.patience = url, ua, log, patience
         self.cond = threading.Condition()
-        self.chunks, self.size = [], 0
         self.mode = None                 # None = bezig, "ts", "direct" (geen transportstream) of "fout"
         self.error, self.video, self.closed, self.done = "", True, False, False
-        self.resp = None
+        self.resp = self.store = self.index = None
+        self.head, self.gen = b"", 0
+        self.lag = 0.0                              # achterstand van het beeld op live (s), meldt de speler
+        self.play_off, self.play_t = 0, 0.0         # waar de speler begint te lezen
+        self.read_off = 0                           # hoever de speler is
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -229,64 +235,104 @@ class Live:
             self.mode = m
             self.cond.notify_all()
 
-    def _put(self, data):
+    def _put(self, data, idx):
         with self.cond:
-            while self.size > MAX_BUF and not self.closed:       # bv. pauze: provider laten wachten
-                self.cond.wait(0.5)
-            self.chunks.append(data)
-            self.size += len(data)
+            self.store.append(data)
+            if self.index is not None and idx:
+                self.index.feed(data)
+                self.index.trim(self.store.start)
             self.cond.notify_all()
+
+    def _connect(self):
+        for n, wait in enumerate(self.patience):
+            hops = _Hops()
+            try:
+                r = _open(self.url, self.ua, None, wait, hops)
+                break
+            except urllib.error.HTTPError:
+                raise
+            except OSError as e:
+                DNS.forget()                          # misschien een verouderd adres
+                if self.closed or n == len(self.patience) - 1:
+                    raise
+                self.log(f"DS: provider reageert niet ({type(getattr(e, 'reason', e)).__name__}), opnieuw vragen")
+        try:
+            r.fp.raw._sock.settimeout(20)
+        except Exception:
+            pass
+        self.resp = r
+        return r, hops
+
+    def _pull(self, r, start, t0, t_conn, first):
+        """Stream lezen tot hij stopt."""
+        t_data, got = None, 0
+        while not self.closed:
+            d = r.read1(65536)
+            if not d:
+                return
+            if t_data is None:
+                t_data = time.time()
+                if first and (0x47 not in d[:TS] or d[:7] == b"#EXTM3U"):
+                    self.log("DS: geen gewone transportstream, LAV opent hem zelf")
+                    self._set_mode("direct")
+                    return
+            got += len(d)
+            was = start.started
+            out = start.feed(d)
+            why = "compleet beeld" if start.started else ""
+            if not start.started and (time.time() - t_data > KEY_WAIT or len(start.all) > 24_000_000):
+                out, why = start.give_up(), "GEEN compleet beeld gevonden, alles doorgegeven"
+            if not was and start.started and first:
+                self.video = not start.no_video
+                self.head = (start.pat or b"") + start.pmt
+                self.store = tsstore.Store()
+                if start.kind:
+                    self.index = tsstore.Index(start.kind, start.vpid, _has_key)
+                self.log(f"DS: verbonden na {t_conn:.1f} s, data na {t_data - t0:.1f} s, {why} na "
+                         f"{time.time() - t0:.1f} s ({start.kind or 'geen beeld'}, {got // 1024} kB)")
+            if out:
+                self._put(out, True)
+            if first and self.mode is None and start.started:
+                self._set_mode("ts")
+
+    def behind(self):
+        """Hoeveel seconden de speler (ongeveer) achterloopt op de provider."""
+        with self.cond:
+            if self.index is None or not self.index.t:
+                return 0.0
+            return max(self.lag, self.index.now - self.index.find_off(self.read_off))
 
     def _run(self):
         t0 = time.time()
         try:
-            for n, wait in enumerate(self.patience):
-                hops = _Hops()
-                try:
-                    r = _open(self.url, self.ua, None, wait, hops)
-                    break
-                except urllib.error.HTTPError:
-                    raise
-                except OSError as e:
-                    DNS.forget()                      # misschien een verouderd adres
-                    if self.closed or n == len(self.patience) - 1:
-                        raise
-                    self.log(f"DS: provider reageert niet ({type(getattr(e, 'reason', e)).__name__}), opnieuw vragen")
-            try:
-                r.fp.raw._sock.settimeout(20)
-            except Exception:
-                pass
-            self.resp = r
+            r, hops = self._connect()
             if self.closed:
                 return
             t_conn = time.time() - t0
             if t_conn > 2:
                 self.log("DS: trage provider; doorverwezen na " + (", ".join(f"{t - t0:.1f}" for t in hops.t) or "-")
                          + f" s, antwoord na {t_conn:.1f} s")
-            start, t_data, got = TsStart(), None, 0
-            while not self.closed:
-                d = r.read1(65536)
-                if not d:
-                    break
-                if t_data is None:
-                    t_data = time.time()
-                    if 0x47 not in d[:TS] or d[:7] == b"#EXTM3U":
-                        self.log("DS: geen gewone transportstream, LAV opent hem zelf")
-                        self._set_mode("direct")
-                        return
-                got += len(d)
-                was = start.started
-                out = start.feed(d)
-                why = "compleet beeld" if start.started else ""
-                if not start.started and (time.time() - t_data > KEY_WAIT or len(start.all) > 24_000_000):
-                    out, why = start.give_up(), "GEEN compleet beeld gevonden, alles doorgegeven"
-                if out:
-                    self._put(out)
-                if not was and start.started:
-                    self.video = not start.no_video
-                    self.log(f"DS: verbonden na {t_conn:.1f} s, data na {t_data - t0:.1f} s, {why} na "
-                             f"{time.time() - t0:.1f} s ({start.kind or 'geen beeld'}, {got // 1024} kB)")
-                    self._set_mode("ts")
+            try:
+                self._pull(r, TsStart(), t0, t_conn, True)
+            except OSError:
+                if self.mode != "ts":
+                    raise
+            tries = 0
+            # Verbinding weg terwijl er gepauzeerd/teruggespoeld is: zelf opnieuw verbinden en verder bewaren,
+            # anders mist de gebruiker dat stuk. Loopt hij gelijk met live, dan start ZoomTV de zender opnieuw.
+            while self.mode == "ts" and not self.closed and self.behind() > 8 and tries < 8:
+                tries += 1
+                self.log(f"DS: provider verbrak de verbinding tijdens pauze/terugkijken, opnieuw verbinden ({tries})")
+                _kill(self.resp)
+                time.sleep(min(10, 1.5 * tries))
+                size = self.store.end
+                try:
+                    r, _h = self._connect()
+                    self._pull(r, TsStart(), time.time(), 0, False)
+                except OSError as e:
+                    self.log(f"DS: opnieuw verbinden: {type(e).__name__}")
+                if self.store.end - size > 1_000_000:
+                    tries = 0
             if self.mode is None and not self.closed:
                 self.error = "de provider stuurde geen (bruikbare) gegevens"
         except urllib.error.HTTPError as e:
@@ -300,6 +346,8 @@ class Live:
                 if self.mode is None:
                     self.mode = "fout"
                 self.cond.notify_all()
+            if self.closed and self.store is not None:
+                self.store.close()
             if self.error and not self.closed:
                 self.log(f"DS: zender ophalen: {self.error} (na {time.time() - t0:.1f} s)")
 
@@ -312,20 +360,46 @@ class Live:
                 self.cond.wait(0.1)
             return self.mode or "fout"
 
+    # ---- terugspoelen
+    def range(self):
+        """(begin, eind) in seconden van wat er bewaard is, of None."""
+        with self.cond:
+            ix = self.index
+            return (ix.t[0], ix.now) if ix is not None and ix.t else None
+
+    def seek(self, t):
+        """Volgende keer dat de speler opent: vanaf het complete beeld op of voor t (niet te dicht op live)."""
+        with self.cond:
+            ix = self.index
+            hit = ix.find(min(t, ix.now - 4.0)) if ix is not None else None
+            if hit is None:
+                return False
+            self.play_t, self.play_off = hit
+            self.gen += 1                            # oude lezer stopt
+            self.cond.notify_all()
+            return True
+
     def serve(self, h):
+        with self.cond:
+            self.gen += 1
+            gen, off = self.gen, self.play_off
         h.send_response(200)
         h.send_header("Content-Type", "video/mp2t")
         h.send_header("Connection", "close")
         h.end_headers()
+        if off:
+            h.wfile.write(self.head)
         while True:
             with self.cond:
-                while not self.chunks and not self.done and not self.closed:
+                self.read_off = off
+                while not self.closed and gen == self.gen and off >= self.store.end and not self.done:
                     self.cond.wait(1)
-                if self.closed or not self.chunks:
+                if self.closed or gen != self.gen or off >= self.store.end:
                     return
-                d = self.chunks.pop(0)
-                self.size -= len(d)
-                self.cond.notify_all()
+                if off < self.store.start:           # te lang gepauzeerd: dat stuk is al weggegooid
+                    off = self.index.off[0] if self.index is not None and self.index.off else self.store.start
+            d = self.store.read(off, 262144)
+            off += len(d)
             h.wfile.write(d)
 
     def close(self):
@@ -334,6 +408,8 @@ class Live:
             self.cond.notify_all()
         if self.resp is not None:
             _kill(self.resp)
+        if self.store is not None:
+            self.store.close()
 
 
 class _FileResp:
@@ -426,6 +502,7 @@ class Relay:
     def __init__(self, log):
         self.log, self.item, self.n = log, None, 0
         DNS.log = log
+        tsstore.cleanup()
         relay = self
 
         class H(BaseHTTPRequestHandler):

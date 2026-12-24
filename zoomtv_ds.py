@@ -103,9 +103,9 @@ def _open_pip(self, i):
 
 M = Z.MainWindow
 M.init_player = init_player
-for _name in ("update_vsr", "_flip_tick", "_apply_shaders", "update_hdr", "_perf_adapt", "_check_passthrough",
+for _name in ("update_vsr", "_flip_tick", "_apply_shaders", "_after_win_hdr", "_apply_hdr_peak", "_perf_adapt", "_check_passthrough",
               "update_present", "_set_fps_override", "_auto_refresh", "_set_aspect_override", "clear_superzoom", "_speed_check",
-              "_restore_hz", "_kick_video", "win_hdr_restore"):
+              "_restore_hz", "_kick_video"):
     if hasattr(M, _name):
         setattr(M, _name, _nothing)
 _orig_vod_watchdog = M._vod_watchdog
@@ -185,7 +185,20 @@ def _set_renderer(self, key):
 
 M.build_context_menu = _build_context_menu
 M.vsr_state = lambda self: 0.0
-M.hdr_info = lambda self: ""
+M.hdr_info = lambda self: {"pq": "HDR10", "hlg": "HLG"}.get((self.prop("video-params") or {}).get("gamma"), "")
+
+import winhdr                                       # noqa: E402
+_set_hdr = winhdr.set_hdr
+
+
+def _switch_hdr(dev, on):
+    """Windows-HDR omzetten: eerst madVR laten loslaten, want die schakelt het scherm zelf (via NVIDIA) naar HDR."""
+    w = getattr(QApplication.instance(), "main_window", None)
+    p = getattr(w, "player", None)
+    return p.switch_hdr(lambda: _set_hdr(dev, on)) if p else _set_hdr(dev, on)
+
+
+winhdr.set_hdr = _switch_hdr
 M._present_plan = lambda self: (1, None)
 M.open_pip = _open_pip
 # De zelftest van ZoomTV test mpv; hier zinloos, en het venster liep erop vast (hang.log 24-12 15:54).

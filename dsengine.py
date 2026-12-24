@@ -118,6 +118,10 @@ def _com():
                      COMMETHOD([], HRESULT, "Flt_SetString", (["in"], ctypes.c_char_p), (["in"], c_void_p), (["in"], ctypes.c_int)),
                      COMMETHOD([], HRESULT, "Flt_SetBin", (["in"], ctypes.c_char_p), (["in"], c_void_p), (["in"], ctypes.c_int))]
 
+    class AM_MEDIA_TYPE(Structure):
+        _fields_ = [("major", GUID), ("sub", GUID), ("fixed", ctypes.c_int), ("temporal", ctypes.c_int),
+                    ("size", ULONG), ("format", GUID), ("unk", c_void_p), ("cb", ULONG), ("pb", c_void_p)]
+
     class FILTER_INFO(Structure):
         _fields_ = [("achName", c_wchar * 128), ("pGraph", c_void_p)]
 
@@ -210,7 +214,7 @@ def _com():
                    IExFilterConfig=IExFilterConfig, IBasicVideo2=IBasicVideo2,
                    comtypes=comtypes, GUID=GUID, IUnknown=IUnknown, IPin=IPin, IBaseFilter=IBaseFilter,
                    IGraphBuilder=IGraphBuilder, IFileSourceFilter=IFileSourceFilter, IMediaSeeking=IMediaSeeking,
-                   IAMStreamSelect=IAMStreamSelect, FILTER_INFO=FILTER_INFO, quartz=quartz,
+                   IAMStreamSelect=IAMStreamSelect, FILTER_INFO=FILTER_INFO, AM_MEDIA_TYPE=AM_MEDIA_TYPE, quartz=quartz,
                    IMFGetService=IMFGetService, IMFVideoDisplayControl=IMFVideoDisplayControl)
     return _ifaces
 
@@ -309,6 +313,7 @@ class _Graph:
             if rend is not None:
                 break
         self.renderer = key if rend is not None else ""
+        self.rend = rend
         for f, name in ((self._make(CLSID_LAVVideo, "LAV Video Decoder"), "LAV Video Decoder"),
                         (rend, RENDERERS[key][1]), (self._make(CLSID_LAVAudio, "LAV Audio Decoder"), "LAV Audio Decoder")):
             if f is not None:
@@ -415,6 +420,25 @@ class _Graph:
         except Exception:
             w, h = self.bv.GetVideoSize()
             return int(w), int(h)
+
+    def gamma(self):
+        """'pq' (HDR10), 'hlg' of 'bt.1886' (gewoon beeld), zoals LAV Video het aan de weergave meldt; '' = onbekend."""
+        X = _com()
+        en = self.rend.EnumPins()
+        pin, n = en.Next(1)
+        if not n:
+            return ""
+        mt = X["AM_MEDIA_TYPE"]()
+        pin.ConnectionMediaType(ctypes.addressof(mt))
+        ctl = None
+        if mt.format == X["GUID"]("{F72A76A0-EB0A-11D0-ACE4-0000C0CC16BA}") and mt.cb >= 72 and mt.pb:   # VIDEOINFOHEADER2
+            ctl = DWORD.from_address(mt.pb + 64).value
+        if mt.pb:
+            ctypes.windll.ole32.CoTaskMemFree(c_void_p(mt.pb))
+        if ctl is None:
+            return ""
+        tf = ctl >> 27 & 31 if ctl & 0x80 else 0
+        return "pq" if tf == 15 else "hlg" if tf in (16, 18) else "bt.1886"
 
     def aspect(self):
         """Beeldverhouding zoals bedoeld (SD-zenders hebben geen vierkante pixels)."""
@@ -566,7 +590,7 @@ class _Graph:
             except Exception:
                 pass
         self.mc = self.ev = self.ms = self.audio = self.bv = self.ss = self.vw = self.src = self.graph = None
-        self.evr = self.shaders = self.cmd = None
+        self.evr = self.shaders = self.cmd = self.rend = None
         gc.collect()
         if self.evr_hwnd:
             ctypes.windll.user32.DestroyWindow(c_void_p(self.evr_hwnd))
@@ -630,6 +654,7 @@ class _Engine:
         self.relay = tsrelay.Relay(log)
         self.renderer = "madvr"
         self.zoom = dict(ZOOM0)
+        self._local = None
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
 
     def set(self, **kw):
@@ -641,13 +666,63 @@ class _Engine:
             self._sent.update(diff)
             self.send({"state": diff})
 
+    # ---- live: pauzeren en terugspoelen
+    def live(self):
+        """De live-buffer als er een gewone live zender speelt, anders None."""
+        it = self.relay.item
+        return it if getattr(it, "index", None) is not None else None
+
+    def reopen(self, t=None):
+        """Zelfde zender/film opnieuw in beeld zetten vanaf t, zonder de provider opnieuw te bellen."""
+        if self._local is None:
+            return
+        lv, paused = self.live(), bool(self.state.get("pause"))
+        if lv is not None:
+            if not lv.seek(self.state.get("time-pos") or 0 if t is None else t):
+                return
+        elif t is None:
+            t = self.state.get("time-pos") if self.g is None or self.g.seekable else None
+        if self.g is not None:
+            self.g.close()
+            self.g = None
+        try:
+            self.g = _Graph(self._local, self.owner, self.size, self.log, self.renderer, self.zoom)
+        except Exception as e:
+            self.log(f"DS: opnieuw openen mislukt: {e}")
+            self.close()
+            return
+        self._started(paused)
+        if lv is not None:
+            self.set(**{"time-pos": lv.play_t})
+        elif t:
+            self.cmd(("seek", str(t), "absolute"))
+
+    def suspend(self):
+        """Beeld even loslaten (Windows gaat HDR aan- of uitzetten); de provider blijft gewoon doorlopen."""
+        if self.g is not None:
+            self._resume_t = self.state.get("time-pos")
+            self.set(**{"ds-opening": True, "paused-for-cache": False})
+            self.g.close()
+            self.g = None
+            self._suspended = True
+        self.set(**{"ds-suspended": True})
+
+    def resume(self):
+        if getattr(self, "_suspended", False):
+            self._suspended = False
+            self.reopen(self._resume_t)
+            self.set(**{"ds-opening": False})
+        self.set(**{"ds-suspended": False})
+
     def close(self):
+        self._local, self._suspended = None, False
         self.relay.close()               # eerst de provider los (1 verbinding), dan pas de graaf stoppen
         if self.g is not None:
             self.g.close()
             self.g = None
         self.set(**{"idle-active": True, "core-idle": True, "time-pos": None, "duration": None,
-                    "paused-for-cache": False, "track-list": [], "video-params": None})
+                    "paused-for-cache": False, "track-list": [], "video-params": None,
+                    "demuxer-cache-state": None, "demuxer-cache-duration": None, "ds-suspended": False})
 
     def do(self, job):
         kind = job[0]
@@ -663,11 +738,12 @@ class _Engine:
         elif kind == "renderer":
             if job[1] in RENDERERS and job[1] != self.renderer:
                 self.renderer = job[1]
-                if self.g is not None and self._cur:
-                    pos = self.state.get("time-pos") if self.g.seekable else None
-                    self.do(["load", *self._cur])
-                    if pos:
-                        self.cmd(("seek", str(pos), "absolute"))
+                if self.g is not None:
+                    self.reopen()
+        elif kind == "suspend":
+            self.suspend()
+        elif kind == "resume":
+            self.resume()
         elif kind == "zoom":
             self.zoom.update(job[1])
             if self.g is not None:
@@ -721,6 +797,10 @@ class _Engine:
             self.g.close()
             self.g = None
         self.log(f"DS: totaal {time.time() - t0:.1f} s, weergave {self.g.renderer}")
+        self._local = local
+        self._started(self.opts.get("pause") in (True, "yes", "True"))
+
+    def _started(self, paused):
         self.set(**{"current-vo": RENDERERS.get(self.g.renderer, ("", "geen"))[1]})
         self.apply("volume", self.state.get("volume", 100))
         self.g.mc.Run()
@@ -728,7 +808,7 @@ class _Engine:
         self._diag_at = time.time() + 3
         self._last_pos, self._last_pos_t = None, time.time()
         self.refresh_tracks()
-        if self.opts.get("pause") in (True, "yes", "True"):
+        if paused:
             self.apply("pause", True)
 
     def apply(self, name, value):
@@ -785,6 +865,16 @@ class _Engine:
         elif name == "cycle" and rest:
             if rest[0] in ("pause", "mute"):
                 self.apply(rest[0], not self.state.get(rest[0]))
+        elif name == "seek" and rest and g is not None and self.live() is not None:
+            r = self.live().range()
+            try:
+                val = float(rest[0])
+            except ValueError:
+                return
+            if r is None or (len(rest) > 1 and "percent" in rest[1]):
+                return
+            t = val if len(rest) > 1 and rest[1].startswith("absolute") else (self.state.get("time-pos") or 0) + val
+            self.reopen(max(r[0], t))
         elif name == "seek" and rest and g is not None and g.seekable:
             try:
                 val = float(rest[0])
@@ -817,7 +907,7 @@ class _Engine:
         vp, fps = None, None
         try:
             w, h = g.video_size()
-            vp = {"w": w, "h": h, "aspect": w / h} if w and h else None
+            vp = {"w": w, "h": h, "aspect": w / h, "gamma": g.gamma()} if w and h else None
         except Exception:
             pass
         if g.bv is not None:
@@ -862,8 +952,20 @@ class _Engine:
             pos = g.ms.GetCurrentPosition() / 1e7
         except Exception:
             pos = None
-        dur = None
-        if g.seekable:
+        dur, lv = None, self.live()
+        if lv is not None:
+            r = lv.range()
+            if pos is not None:
+                pos += lv.play_t
+            if r is not None:
+                lv.lag = r[1] - (pos or r[1])
+                self.set(**{"demuxer-cache-state": {"seekable-ranges": [{"start": round(r[0], 1), "end": round(r[1], 1)}],
+                                                    "underrun": False, "eof": lv.done},
+                            "demuxer-cache-duration": round(max(0.0, r[1] - (pos or 0)), 1)})
+                if self.state.get("pause") and pos is not None and pos < r[0] + 5 and r[0] > 0:
+                    self.log("DS: buffer vol tijdens pauze, weer verder afspelen")
+                    self.apply("pause", False)
+        elif g.seekable:
             try:
                 d = g.ms.GetDuration() / 1e7
                 dur = d if d > 0 else None
@@ -968,8 +1070,9 @@ def host_main(owner):
             loads = [i for i, j in enumerate(batch) if j and j[0] == "load"]
             # schuif van Superzoom of venster verslepen: alleen de laatste stand telt (elke stand = shader vertalen)
             last = {j[0]: i for i, j in enumerate(batch) if j and j[0] in ("zoom", "place")}
+            jumps = [i for i, j in enumerate(batch) if j and j[:2] == ["cmd", "seek"] and j[3:4] and "absolute" in j[3]]
             for i, job in enumerate(batch):
-                if not job or i != last.get(job[0], i):
+                if not job or i != last.get(job[0], i) or (jumps and i in jumps[:-1]):
                     continue
                 if job[0] == "quit":
                     eng.close()
@@ -1157,6 +1260,20 @@ class DSPlayer:
         if url:
             self._send(["warm", url if "://" in url else "http://" + url])
 
+    def switch_hdr(self, fn):
+        """fn() (Windows-HDR omzetten) uitvoeren terwijl madVR het scherm even heeft losgelaten."""
+        from PySide6.QtCore import QEventLoop, QTimer
+        from PySide6.QtWidgets import QApplication
+        self._send(["suspend"])
+        end = time.time() + 3
+        while time.time() < end and not self.cached("ds-suspended")[1]:
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+            time.sleep(0.01)
+        try:
+            return fn()
+        finally:
+            QTimer.singleShot(1500, lambda: self._send(["resume"]))
+
     def set_renderer(self, key):
         self._renderer = key
         self._send(["renderer", key])
@@ -1197,6 +1314,11 @@ class DSPlayer:
         if a and a[0] == "stop":
             with self._lock:
                 self._cache.update({"idle-active": True, "time-pos": None})
+        if a[:1] == ["seek"] and a[2:3] == ["absolute+keyframes"] and self._cache.get("demuxer-cache-state"):
+            # snel spoelen bij live: alleen de tijd laten lopen; het beeld komt zodra je loslaat
+            with self._lock:
+                self._cache["time-pos"] = float(a[1])
+            return
         self._send(["cmd"] + a)
 
     command_async = command

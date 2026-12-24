@@ -78,8 +78,17 @@ ondertitels (mkv-tekst, losse bestanden, OpenSubtitles).
 - Niet: beeld-ondertitels (PGS/VobSub), DVB/teletekst bij live tv, tekstsporen in mp4.
 - `tests\ondertiteltest.bat` -> `subtest.log`.
 
+## Live pauzeren/terugspoelen en HDR (24-12-2026)
+- `tsstore.py`: live-stream doorlopend op schijf (%TEMP%\ZoomTV DS buffer, max 4 GB = ca. 1 uur, 5 GB schijf blijft vrij) + index
+  (tijd, plek) per compleet beeld. `tsrelay.Live` schrijft; spelen gebeurt vanaf een gekozen plek. Spoelen = graaf opnieuw
+  openen (`_Engine.reopen`), de provider merkt er niets van. ZoomTV's bediening leest `demuxer-cache-state`.
+- Verbreekt de provider tijdens pauze, dan verbindt Live zelf opnieuw en gaat verder in dezelfde buffer.
+- Windows-HDR automatisch: ZoomTV's eigen `_win_hdr_auto`, beeldtype via `_Graph.gamma()` (mediatype van LAV Video).
+  `winhdr.set_hdr` is ingepakt: madVR eerst loslaten (suspend), omzetten, dan verder (resume). Reden: madVR schakelt het
+  scherm anders zelf via NVIDIA naar HDR, buiten Windows om.
+- Test: `tests\livetest.bat` -> `livetest.log` (nagemaakte provider, beeld toont de tijd).
+
 ## Nog te doen (volgorde voorgesteld aan de gebruiker, nog niet gestart)
-1. Live pauzeren en terugspoelen (tsrelay.Live kan de stream bufferen/naar schijf schrijven).
 2. Opnemen (rec-engine 'speler' gebruikt mpv's stream-record; kan ook vanuit tsrelay.Live).
 3. Zwarte balken automatisch weg, beeld-in-beeld, ondertitels als plaatje (PGS), DVB/teletekst, tekst in mp4.
 4. Installer/exe met eigen AppId en map (nooit die van ZoomTV overschrijven).
