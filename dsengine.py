@@ -257,6 +257,12 @@ float4 zoomed(float2 pos, float2 size) {
     return lerp(lerp(TEX(u), TEX(float2(v.x, u.y)), w.x), lerp(TEX(float2(u.x, v.y)), TEX(v), w.x), w.y);
 }
 """
+# madVR: de stand zit in de maat van het beeld (een paar pixels groter dan het venster) en niet in de shader zelf. Schuiven
+# verandert dan alleen die maat; de shader blijft staan. Verwisselen gaf bij elke stap een flits (tests/schuiftest.py).
+SZ_A_STEPS, SZ_C_STEPS = 200, 100               # 1 pixel breder = 0,005 sterker; 1 pixel hoger = 1% bijsnijden
+_SZ_VAR = _SZ_BODY.replace("#define A %(a).5f\n#define C %(c).5f\n", "#define WIN float2(%(w)d.0, %(h)d.0)\n") \
+    .replace("    float x = pos.x", "    float A = 1.0 + (size.x - WIN.x) / %(sa)d.0, C = (size.y - WIN.y) / %(sc)d.0;\n"
+             "    pos = pos * size / WIN;\n    float x = pos.x")
 SZ_DX9 = """sampler s0 : register(s0);
 float4 p0 : register(c0);
 #define TEX(uv) tex2Dlod(s0, float4(uv, 0, 0))
@@ -274,6 +280,9 @@ float4 main(PS_INPUT i) : SV_Target { return zoomed(i.Tex, wh); }
 
 
 def sz_code(key, light, dx11):
+    if key[0] == "maat":
+        body = _SZ_VAR % {"w": key[1], "h": key[2], "sa": SZ_A_STEPS, "sc": SZ_C_STEPS}
+        return (SZ_DX9 % {"body": body}).encode()
     a, c = key
     body = (_SZ_LIGHT if light else _SZ_BODY) % {"a": a, "b": 1 - a, "c": c, "d": 1 - c}
     return ((SZ_DX11 if dx11 else SZ_DX9) % {"body": body}).encode()
@@ -285,7 +294,7 @@ def sz_params(win_aspect, vid_aspect, z):
     va = vid_aspect / (1.0 - crop)
     k = win_aspect / va
     a = max(1.0, min(1.45, 1.0 + (k - 1.0) * max(0.0, min(1.0, z["strength"] / 100.0))))
-    return None if a <= 1.01 and crop == 0 else (a, crop)
+    return None if k <= 1.01 and crop == 0 else (a, crop)       # sterkte 0 = gelijkmatig uitrekken, geen sprong naar Normaal
 
 
 def zoom_rect(w, h, va, z):
@@ -343,6 +352,7 @@ class _Graph:
         self.zoom, self.shader_key, self.win = dict(zoom or ZOOM0), None, (1, 1)
         self.shaders = self.cmd = None
         self.shader_light, self.shader_t, self.light, self.put_at = False, 0.0, True, None
+        self.by_size, self.grab_how, self.place_t = True, None, 0.0
         self.evr = self.evr_hwnd = None
         X = _com()
         cc = X["comtypes"]
@@ -507,12 +517,19 @@ class _Graph:
             iid = X["GUID"]("{B0F34BA5-5EFD-4762-A07F-FF9046B4566C}")                 # IMadVRFrameGrabber
             if method(un, 0, c_void_p, c_void_p)(byref(iid), byref(fg)) < 0 or not fg:
                 return None
-            try:
-                hr = method(fg, 3, *[DWORD] * 6, c_void_p, c_void_p)(50, 0xBC, 1, 1, 1, 0, byref(p), None)
+            try:                                        # niet elke combinatie lukt altijd (HDR): onthouden wat werkt
+                for how in [self.grab_how] if self.grab_how else [(50, 0xBC), (50, 0xFC), (1, 0xBC), (1, 0xFC), (720, 0x84), (0, 0x84)]:
+                    hr = method(fg, 3, *[DWORD] * 6, c_void_p, c_void_p)(*how, 1, 1, 1, 0, byref(p), None)
+                    if hr >= 0 and p:
+                        self.grab_how = how if how[0] else None
+                        break
             finally:
                 method(fg, 2)()
             if hr < 0 or not p:
                 raise RuntimeError(f"madVR gaf geen beeld (0x{hr & 0xFFFFFFFF:08X})")
+            if how != (50, 0xBC) and how != getattr(self, "how_told", None):
+                self.how_told = how
+                self.log(f"DS: madVR gaf pas beeld op manier {how}")
             head = ctypes.string_at(p, 40)
             w, h, bpp = (int.from_bytes(head[i:j], "little", signed=True) for i, j in ((4, 8), (8, 12), (14, 16)))
             data = ctypes.string_at(p.value + 40, ((w * bpp // 8 + 3) & ~3) * abs(h))
@@ -581,6 +598,11 @@ class _Graph:
         if z["mode"] == 1 and self.shaders is None:     # EVR kent geen shaders: gewoon normaal beeld
             z = {**z, "mode": 0}
         x, y, rw, rh = zoom_rect(w, h, va, z)
+        sz = sz_params(w / h, va, z) if z["mode"] == 1 else None
+        key = sz and (round(sz[0], 3), sz[1])
+        if sz and self.renderer == "madvr" and self.by_size and (x, y, rw, rh) == (0, 0, w, h):
+            key = ("maat", w, h)
+            rw, rh = w + round((sz[0] - 1) * SZ_A_STEPS), h + round(sz[1] * SZ_C_STEPS)
         try:
             if self.evr is not None:                    # EVR: zelf uitsnijden wat buiten het venster valt
                 l, t, r, b = max(x, 0), max(y, 0), min(x + rw, w), min(y + rh, h)
@@ -594,16 +616,17 @@ class _Graph:
         except Exception as e:
             self.log(f"DS: beeld plaatsen: {e}")
         self.laid = (w, h, round(va, 4))
-        sz = sz_params(w / h, va, self.zoom) if self.zoom["mode"] == 1 else None
-        key = sz and (round(sz[0], 3), sz[1])
         if key == self.shader_key or self.shaders is None:
             return
         # Kort na elkaar (schuif, venster dat groter wordt): licht; settle() zet daarna de scherpe versie.
         now = time.time()
-        self._put_shader(key, bool(self.light and key and self.shader_key and now - self.shader_t < 0.6))
+        self._put_shader(key, bool(self.light and key and key[0] != "maat" and self.shader_key and now - self.shader_t < 0.6))
 
     def settle(self):
-        """Schuif staat stil: van de lichte naar de scherpe Superzoom."""
+        """Schuif staat stil: van de lichte naar de scherpe Superzoom. Venster staat stil: beeld opnieuw passend maken."""
+        if self.place_t and time.time() - self.place_t > 0.12:
+            self.place_t = 0.0
+            self.layout()
         if self.shader_light and time.time() - self.shader_t > 0.5:
             self._put_shader(self.shader_key, False)
 
@@ -701,7 +724,10 @@ class _Graph:
                 self.vw.SetWindowPosition(int(x), int(y), w, h)
         except Exception:
             pass
-        self.layout()
+        if self.shader_key and self.shader_key[0] == "maat":
+            self.place_t = time.time()                  # venster wordt versleept/vergroot: pas bij rust (settle)
+        else:
+            self.layout()
         if self.evr is not None:
             try:
                 self.evr.RepaintVideo()
@@ -783,6 +809,7 @@ class _Engine:
         self._local = None
         self.rec, self.rec_path, self.rec_url, self._cur = None, "", None, (None,)     # opname: tsrelay.Writer, bestand, zender
         self._bars, self._bars_t, self._bars_n = [], 0.0, 0
+        self.hdr_kind = ""
         self.hdr_on, self._hdr_ev, self._hdr_asked, self._hdr_at = False, threading.Event(), False, 0.0
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
 
@@ -831,6 +858,7 @@ class _Engine:
         """De kop van de film vertelt al of het HDR is: ZoomTV zet Windows om terwijl LAV nog aan het openen is."""
         if kind == "sdr" and not self.hdr_on:
             return
+        self.hdr_kind = kind if kind != "sdr" else ""      # zekerder dan wat LAV aan madVR meldt
         self._hdr_ev.clear()
         self._hdr_asked = True
         self.send({"hdr": [seq, kind]})
@@ -862,10 +890,11 @@ class _Engine:
         try:
             b = self.g.bars()
         except Exception as e:
-            self._bars_t = now + 30
             self._bars_n += 1
-            if self._bars_n == 1:
-                self.log(f"DS: zwarte balken: {e}")
+            self._bars_t = now + (1.5 if self._bars_n < 5 else 30)
+            if self._bars_n in (1, 5):
+                self.log(f"DS: zwarte balken (poging {self._bars_n}): {e}")
+            if self._bars_n >= 5:
                 self.set(**{"ds-bars": "fout"})
             return
         took = time.perf_counter() - t
@@ -969,6 +998,7 @@ class _Engine:
             self.resume()
         elif kind == "proef" and self.g is not None:     # tests/schuiftest.py
             self.g.light = bool(job[1])
+            self.g.by_size = job[1] == 2
             if len(job) > 2:
                 self.g.shaders.ClearPixelShaders(1)
                 self.g.shaders.AddPixelShader(job[2].encode(), b"ps_3_0", 1, None)
@@ -1013,7 +1043,7 @@ class _Engine:
             subs = dssubs.MkvSubs(lambda tl: self.send({"subtracks": [seq, tl]}),
                                   lambda c: self.send({"cues": [seq, c]}), self.log)
             subs.on_hdr = lambda kind: self.hdr_hint(seq, kind)
-            self._hdr_asked = False
+            self._hdr_asked, self.hdr_kind = False, ""
             local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort, subs)
             try:
                 if local is None:
@@ -1147,7 +1177,7 @@ class _Engine:
         vp, fps = None, None
         try:
             w, h = g.video_size()
-            vp = {"w": w, "h": h, "aspect": w / h, "gamma": g.gamma()} if w and h else None
+            vp = {"w": w, "h": h, "aspect": w / h, "gamma": self.hdr_kind or g.gamma()} if w and h else None
         except Exception:
             pass
         if g.bv is not None:
@@ -1223,7 +1253,7 @@ class _Engine:
         stalled = not paused and pos is not None and now - self._last_pos_t > 1.5
         self.set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled, "paused-for-cache": stalled})
         try:                                             # beeldmaat (net) bekend of veranderd: opnieuw plaatsen
-            if getattr(g, "laid", None) != (*g.win, round(g.aspect(), 4)):
+            if not g.place_t and getattr(g, "laid", None) != (*g.win, round(g.aspect(), 4)):
                 g.layout()
         except Exception:
             pass

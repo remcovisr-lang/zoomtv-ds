@@ -13,10 +13,6 @@ from PySide6.QtCore import QPoint, Qt, QTimer                    # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
 
 F = open(os.path.join(HERE, "schuiftest.log"), "w", encoding="utf-8", buffering=1)
-PROBE = """float4 p0 : register(c0);
-float4 main(float2 t : TEXCOORD0) : COLOR {
-  float v = t.x < 0.25 ? p0.x : t.x < 0.5 ? p0.y : t.x < 0.75 ? 100 * t.x * 40 : 100 * t.y * 40;
-  return float4(fmod(v, 64) / 64, floor(v / 64) / 64, 0, 1); }"""
 
 
 def log(t):
@@ -45,12 +41,12 @@ def main():
 
     def row():
         pt = win.mapToGlobal(QPoint(0, 0)) - win.screen().geometry().topLeft()
-        im = win.screen().grabWindow(0, pt.x() + 200, pt.y() + 320, 300, 1).toImage()
-        k = im.width() / 300
+        im = win.screen().grabWindow(0, pt.x() + 280, pt.y() + 320, 140, 1).toImage()
+        k = im.width() / 140
         xs = [x for x in range(im.width()) if im.pixelColor(x, 0).lightness() > 110]
-        return 200 + sum(xs) / len(xs) / k if xs else None
+        return 280 + sum(xs) / len(xs) / k if xs else None
 
-    def drag(name):
+    def drag(name, crop=False):
         """2 x 2,5 s schuiven, elke 40 ms een stap; ondertussen zo vaak mogelijk kijken waar de lijn (25%) staat"""
         t0, seen, sent = time.time(), [], [-1]
         va, wa = 16 / 9, 1260 / 528
@@ -63,7 +59,7 @@ def main():
             s = int(min(100, t * 40) if t < 2.5 else max(0, 100 - (t - 2.5) * 40)) // 2 * 2
             if s != sent[0]:
                 sent[0] = s
-                p.set_zoom(mode=1, strength=s, crop=0)
+                p.set_zoom(mode=1, strength=60 if crop else s, crop=s // 5 if crop else 0)
             seen.append((time.time() - t0, row(), s))
         tm = QTimer(win)
         tm.timeout.connect(tick)
@@ -83,27 +79,13 @@ def main():
                 f"{inv(0.25, d.sz_params(wa, va, {'strength': 100, 'crop': 0})[0]) * 1260:.0f}), sprongen {len(jumps)}: {jumps[:14]}, "
                 f"heen-en-weer {back}, lijn weg {lost}, langste stilstand {mx * 1000:.0f} ms")
 
-    def probe(rect):
-        p._send(["proef", True, PROBE, list(rect)])
-
-    def read(rect):
-        pt = win.mapToGlobal(QPoint(0, 0)) - win.screen().geometry().topLeft()
-        im = win.screen().grabWindow(0, pt.x(), pt.y(), 1260, 528).toImage()
-        k, out = im.width() / 1260, []
-        for x in (150, 450, 780, 1100):
-            c = im.pixelColor(int(x * k), int(264 * k))
-            out.append(round(c.red() / 255 * 64) + round(c.green() / 255 * 64) * 64)
-        log(f"proef rect {rect}: p0 = {out[0]} x {out[1]}, tex op (780, 264) x {out[2] / 4000:.3f}, (1100, 264) y {out[3] / 4000:.3f}")
-
     steps = []
     for r in ("madvr", "mpcvr"):
         steps.append((3500, lambda r=r: (p.set_renderer(r), p.set_zoom(**{**d.ZOOM0, "mode": 1, "strength": 0, "crop": 0}), p.play(clip))))
-        for lt in (False, True, True):
-            steps += [(200, lambda lt=lt: p._send(["proef", lt])),
-                      (7000, lambda r=r, lt=lt: drag(f"{r} {'licht' if lt else 'oud'}"))]
-    steps.append((3500, lambda: (p.set_renderer("madvr"), p.set_zoom(**{**d.ZOOM0, "mode": 4}), p.play(clip))))
-    for rect in ((0, 0, 1260, 528), (0, 0, 1260, 548), (0, 0, 1300, 528), (0, -10, 1260, 548), (-20, 0, 1300, 528)):
-        steps += [(900, lambda rect=rect: probe(rect)), (100, lambda rect=rect: read(rect))]
+        for v in (0, 2, 2) if r == "madvr" else (0, 1):
+            steps += [(1000, lambda v=v: (p._send(["proef", v]), p.set_zoom(strength=1, crop=1))),
+                      (6500, lambda r=r, v=v: drag(f"{r} {('oud', 'licht', 'nieuw')[v]}")),
+                      (6500, lambda r=r, v=v: drag(f"{r} {('oud', 'licht', 'nieuw')[v]} bijsnijden", True))]
     steps.append((100, lambda: log("KLAAR")))
 
     def nxt(i=0):

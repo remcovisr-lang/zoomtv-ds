@@ -126,9 +126,9 @@ def main():
              (2500, lambda: p.play(r2)),
              (100, lambda: check("opname 2 afspelen (begint bij live)", mem["live"] - 1 + (p.position() or 0), 2.6)),
              (100, lambda: w.resize(1290, 540))]
-    if "balken" in sys.argv:
+    if len(sys.argv) > 1:
         steps = steps[-1:]
-    for r in ("madvr", "mpcvr", "evr"):
+    for r in () if "hdr" in sys.argv else ("madvr", "mpcvr", "evr"):
         steps += [(1200, lambda r=r: balk(r)), (6000, lambda: None),
                   (2500, lambda r=r: bars(f"{r} balken weg", False, True)),
                   (8000, lambda r=r: bars(f"{r} nog steeds (niet heen en weer)", False, True)),
@@ -150,7 +150,7 @@ def main():
         log(f"{'GOED' if ok else 'FOUT'} HDR vooraf bekend: {mem['hint']}, beeldtype {g}, positie {p.position()}, "
             f"balken {p.cached('ds-bars')[1]}")
 
-    steps += [(6500, hdr_open), (100, hdr_check), (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
+    steps += [(12000, hdr_open), (100, hdr_check), (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
 
     def nxt(i=0):
         if i >= len(steps):
@@ -173,4 +173,6 @@ except Exception:
     log("FOUT " + traceback.format_exc())
 if "schuif" in sys.argv:
     import subprocess
-    subprocess.Popen([sys.executable, os.path.join(HERE, "tests", "schuiftest.py")])
+    subprocess.call([sys.executable, os.path.join(HERE, "tests", "schuiftest.py")])
+if "zoom" in sys.argv:
+    subprocess.call([sys.executable, os.path.join(HERE, "tests", "zoomtest.py")])
