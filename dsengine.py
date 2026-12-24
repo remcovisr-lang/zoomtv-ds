@@ -405,22 +405,10 @@ class _Engine:
         self.flush()
 
     def madvr_key(self, vk, ctrl):
-        """Toets naar het madVR-venster sturen (bv. Ctrl+J = madVR-gegevens aan/uit). Voor Ctrl+J zetten we ook
-        madVR's eigen registerwaarde om, zodat de keuze ook bij de volgende zender (nieuwe madVR) blijft."""
+        """Toets aan madVR geven (Ctrl+J = madVR-gegevens aan/uit). madVR reageert alleen op toetsen als zijn
+        eigen venster de toetsenbordfocus heeft: even de focus geven en de toets 'indrukken'. ZoomTV DS haalt
+        de focus daarna zelf terug. (Geen herstart van de zender meer, zoals in de eerste poging.)"""
         user32 = ctypes.windll.user32
-        if vk == 0x4A and ctrl:
-            try:
-                import winreg
-                k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\madshi\madVR")
-                try:
-                    cur = winreg.QueryValueEx(k, "ShowOsd")[0]
-                except OSError:
-                    cur = 0
-                winreg.SetValueEx(k, "ShowOsd", 0, winreg.REG_DWORD, 0 if cur else 1)
-                winreg.CloseKey(k)
-                self.log(f"DS: madVR-gegevens {'uit' if cur else 'aan'}")
-            except Exception as e:
-                self.log(f"DS: madVR-register niet aangepast ({e})")
         mine = []
         pid = os.getpid()
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
@@ -428,22 +416,27 @@ class _Engine:
         def cb(h, _):
             p = DWORD()
             user32.GetWindowThreadProcessId(ctypes.c_void_p(h), byref(p))
-            if p.value == pid:
+            if p.value == pid and user32.IsWindowVisible(ctypes.c_void_p(h)):
                 mine.append(h)
             return True
         user32.EnumChildWindows(ctypes.c_void_p(self.owner), WNDENUMPROC(cb), None)
-        for h in mine:
-            user32.PostMessageW(ctypes.c_void_p(h), 0x0100, vk, 0)      # WM_KEYDOWN
-            user32.PostMessageW(ctypes.c_void_p(h), 0x0101, vk, 0)      # WM_KEYUP
-        if self.g is not None and vk == 0x4A and ctrl:
-            url = self.g.url
-            pos = self.state.get("time-pos") if self.g.seekable else None
-            self.close()                         # nieuwe madVR leest de keuze meteen in
-            self.set(**{"idle-active": False, "core-idle": True})
-            self.flush()
-            self.open(url)
-            if pos:
-                self.cmd(("seek", str(pos), "absolute"))
+        if not mine:
+            self.log("DS: geen madVR-venster gevonden voor de toets")
+            return
+        gui = user32.GetWindowThreadProcessId(ctypes.c_void_p(self.owner), None)
+        me = ctypes.windll.kernel32.GetCurrentThreadId()
+        user32.AttachThreadInput(me, gui, True)
+        try:
+            user32.SetFocus(ctypes.c_void_p(mine[0]))
+            if ctrl:
+                user32.keybd_event(0x11, 0, 0, 0)
+            user32.keybd_event(vk, 0, 0, 0)
+            user32.keybd_event(vk, 0, 2, 0)
+            if ctrl:
+                user32.keybd_event(0x11, 0, 2, 0)
+        finally:
+            user32.AttachThreadInput(me, gui, False)
+        self.log("DS: toets naar madVR gestuurd")
 
     def open(self, url):
         self.set(**{"idle-active": False, "core-idle": True, "eof-reached": False})
