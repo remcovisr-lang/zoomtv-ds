@@ -45,6 +45,7 @@ _first_start()
 
 import zoomtv as Z                                  # noqa: E402
 import dsengine                                     # noqa: E402
+import tsrelay                                      # noqa: E402,F401  (snelle adressen, ook voor lijsten en gids)
 from PySide6.QtCore import QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 

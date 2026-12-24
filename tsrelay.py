@@ -6,6 +6,7 @@ SPS erin), met de inhoudsopgave (PAT/PMT) ervoor.
 
 Films gaan er ook door: zelfde programmanaam (User-Agent) als ZoomTV, en nooit twee verbindingen tegelijk (het
 abonnement staat er maar één toe). In het logboek komen nooit adressen (daar staan de inloggegevens in)."""
+import json
 import os
 import re
 import select
@@ -27,11 +28,44 @@ VIDEO_TYPES = {0x01: "mpeg1", 0x02: "mpeg2", 0x1B: "h264", 0x24: "hevc"}
 class Dns:
     """Onthoudt opgezochte adressen. Op de pc van de gebruiker duurde het opzoeken van de servernaam vaak 2, 6 of
     11 s (gemeten 24-12-2026; Windows probeert dan meerdere DNS-servers). Een bekend adres wordt meteen gebruikt
-    en op de achtergrond ververst; lukt verbinden niet, dan wordt het vergeten."""
+    en op de achtergrond ververst; lukt verbinden niet, dan wordt het vergeten. Adressen die lang duurden worden ook op
+    schijf bewaard: dan is de eerste zender na het starten ook meteen snel."""
     REFRESH = 120
+    KEEP = 14 * 86400
+    FILE = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "ZoomTV DS", "cache", "adressen.json")
 
     def __init__(self):
         self.real, self.known, self.busy, self.log = socket.getaddrinfo, {}, set(), lambda t: None
+        self.lock = threading.Lock()
+        for name, (t, res) in self._load().items():
+            host, _, port = name.rpartition(":")
+            if time.time() - t < self.KEEP:
+                self.known[(host, int(port), 0, socket.SOCK_STREAM)] = (t, [(*r[:4], tuple(r[4])) for r in res])
+
+    def _load(self):
+        try:
+            with open(self.FILE, encoding="utf-8") as f:
+                d = json.load(f)
+            return {k: v for k, v in d.items() if isinstance(v, list) and len(v) == 2 and v[1]}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _save(self, change):
+        """change(dict) past de bewaarde adressen aan (twee processen gebruiken hetzelfde bestand)"""
+        with self.lock:
+            d = self._load()
+            old = json.dumps(d)
+            change(d)
+            if json.dumps(d) == old:
+                return
+            try:
+                os.makedirs(os.path.dirname(self.FILE), exist_ok=True)
+                tmp = f"{self.FILE}.{os.getpid()}"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+                os.replace(tmp, self.FILE)
+            except OSError:
+                pass
 
     def lookup(self, host, port, *a, **k):
         if host in ("127.0.0.1", "localhost") or not isinstance(host, str):
@@ -51,6 +85,9 @@ class Dns:
         if time.time() - t > 1:
             self.log(f"DS: servernaam opzoeken (DNS) duurde {time.time() - t:.1f} s")
         self.known[key] = (time.time(), res)
+        if a == (0, socket.SOCK_STREAM) and not k:
+            name, slow = f"{host}:{port}", time.time() - t > 1
+            self._save(lambda d: d.update({name: [time.time(), res]}) if slow or name in d else None)
         return res
 
     def _fresh(self, key, *a):
@@ -63,6 +100,7 @@ class Dns:
 
     def forget(self):
         self.known.clear()
+        self._save(lambda d: d.clear())
 
     def warm(self, url):
         """Adres vast opzoeken (bij het starten), zodat de eerste zender ook snel is."""
@@ -597,6 +635,7 @@ class Film:
                 h.send_error(e.code)
                 return
             except Exception as e:
+                DNS.forget()                         # misschien een verouderd adres: volgende keer opnieuw opzoeken
                 self.log(f"DS: film: geen verbinding ({type(e).__name__})")
                 h.send_error(502)
                 return

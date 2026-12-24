@@ -74,6 +74,7 @@ EBML, SEGMENT, INFO, TRACKS, CLUSTER = 0x1A45DFA3, 0x18538067, 0x1549A966, 0x165
 SKIP = {0x114D9B74, 0x1C53BB6B, 0x1941A469, 0x1043A770, 0x1254C367, 0xEC, 0xBF}        # inhoud, index, bijlagen, ...
 IN_CLUSTER = {0xE7, 0xA3, 0xA0, 0xA7, 0xAB, 0xEC, 0xBF, 0x5854}
 TEXT = {"S_TEXT/UTF8": 0, "S_TEXT/ASCII": 0, "S_TEXT/WEBVTT": 0, "S_TEXT/ASS": 1, "S_TEXT/SSA": 1, "S_ASS": 1, "S_SSA": 1}
+PGS = "S_HDMV/PGS"
 
 
 class MkvSubs:
@@ -81,7 +82,7 @@ class MkvSubs:
 
     def __init__(self, on_tracks, on_cues, log):
         self.on_tracks, self.on_cues, self.log = on_tracks, on_cues, log
-        self.on_hdr = None
+        self.on_hdr = self.on_image = None      # on_image(spoor, tijd, blok): beeld-ondertitel (dspgs.py)
         self.is_mkv, self.scale, self.tracks, self.seen, self.told = None, 1000000, {}, set(), False
 
     def reader(self, start):
@@ -110,7 +111,7 @@ class MkvSubs:
             if _uint(f.get(0x83, b"")) != 0x11:
                 continue
             codec = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")
-            if codec not in TEXT:
+            if codec not in TEXT and not (codec == PGS and self.on_image):
                 img += 1
                 continue
             comp = None
@@ -122,10 +123,11 @@ class MkvSubs:
             lang = f.get(0x22B59D, b"").decode("ascii", "replace").split("-")[0] or \
                 f.get(0x22B59C, b"eng").rstrip(b"\0").decode("ascii", "replace")
             num = _uint(f.get(0xD7, b"\0"))
-            self.tracks[num] = (TEXT[codec], comp)
+            self.tracks[num] = (TEXT.get(codec, 2), comp)
             out.append({"num": num, "lang": lang, "title": f.get(0x536E, b"").rstrip(b"\0").decode("utf-8", "replace"),
-                        "forced": bool(_uint(f.get(0x55AA, b"\0")))})
-        self.log(f"DS: ondertitels in de film: {len(out)} met tekst, {img} als beeld (niet ondersteund)")
+                        "pgs": codec == PGS, "forced": bool(_uint(f.get(0x55AA, b"\0")))})
+        self.log(f"DS: ondertitels in de film: {sum(not t['pgs'] for t in out)} met tekst, "
+                 f"{sum(t['pgs'] for t in out)} als plaatje, {img} andere (niet ondersteund)")
         self.on_tracks(out)
 
     def block(self, data, ctime, dur, cues):
@@ -141,6 +143,9 @@ class MkvSubs:
         if (t[0], round(start, 3), body) in self.seen:
             return
         self.seen.add((t[0], round(start, 3), body))
+        if kind == 2:
+            self.on_image(t[0], round(start, 3), body)
+            return
         text = body.rstrip(b"\0").decode("utf-8", "replace")
         if kind:
             parts = text.split(",", 8)
@@ -200,6 +205,12 @@ class _MkvReader:
                 i += 1
                 continue
             want = eid in (INFO, TRACKS, 0xE7) or eid in (0xA0, 0xA3) and size < 65536 and c.tracks
+            if not want and eid in (0xA0, 0xA3) and size < 4_000_000 and c.tracks:     # groot blok: ondertitel of beeld?
+                if p + 24 > len(b):
+                    break
+                q = p if eid == 0xA3 else (_vint(b, p + 1) or (0, p))[1] if b[p] == 0xA1 else None
+                num = q is not None and _vint(b, q)
+                want = bool(num) and num[0] in c.tracks and c.tracks[num[0]][0] == 2
             if want:
                 if p + size > len(b):
                     break                             # wachten op de rest
@@ -271,6 +282,7 @@ class SubStore:
 
     def reset(self, seq):
         with self.lock:
+            self.pgs = {}
             self.seq, self.tracks, self.cues, self.sid, self.manual, self.delay = seq, [], {}, None, False, 0.0
 
     def add_tracks(self, seq, tl):
@@ -278,12 +290,16 @@ class SubStore:
             if seq != self.seq:
                 return
             for t in tl:
-                self._add(t["lang"], t["title"], t["num"], False)
+                title = (t["title"] + " · " if t["title"] else "") + "als plaatje" if t.get("pgs") else t["title"]
+                tid = self._add(t["lang"], title, t["num"], False)
+                if t.get("pgs"):
+                    import dspgs
+                    self.pgs[tid] = dspgs.Track()
             if self.sid is None and not self.manual and self.auto_nl():
                 nl = [t for t in self.tracks if t["lang"].lower() in NL]
                 full = [t for t in nl if not re.search(r"forced|geforceerd|sdh", t["title"] or "", re.I)]
-                if nl:
-                    self.sid = (full or nl)[0]["id"]
+                if nl:                                   # liever tekst dan plaatjes: scherper en zelf op te maken
+                    self.sid = sorted(full or nl, key=lambda t: t["id"] in self.pgs)[0]["id"]
 
     def _add(self, lang, title, num, ext):
         tid = len(self.tracks) + 1
@@ -300,6 +316,18 @@ class SubStore:
             for num, a, b, text, top in cues:
                 if num in ids:
                     bisect.insort(self.cues[ids[num]], (a, b, text, top))
+
+    def add_image(self, seq, num, t, data):
+        with self.lock:
+            tid = next((x["id"] for x in self.tracks if x["num"] == num and not x["external"]), None)
+            if seq == self.seq and tid in self.pgs:
+                self.pgs[tid].add(t, data)
+
+    def image(self, pos):
+        """Beeld-ondertitel op dit moment (zie dspgs.Track.at) of None"""
+        with self.lock:
+            tr = self.pgs.get(self.sid)
+            return tr.at(pos - self.delay) if tr is not None and pos is not None else None
 
     def add_file(self, path, title, select=True):
         cues = parse_file(path)
@@ -368,27 +396,32 @@ def make_layer(main):
             if not p or getattr(p, "subs", None) is None:
                 return
             on = p.subs.sid is not None and not m.video.idle and self.can_show()
-            cur = p.subs.at(p.position()) if on else []
+            pos = p.position() if on else None
+            cur = p.subs.at(pos) if on else []
+            img = p.subs.image(pos) if on else None
             if not on:
                 if self.isVisible():
                     self.hide()
                 self.key = None
                 return
-            if not cur and not self.isVisible():
+            if not cur and not img and not self.isVisible():
                 return                                   # pas een venster maken als er echt iets te tonen is
             vr = self.vrect()
             bar = 0
             ctl = getattr(m, "ctl", None)
-            if cur and ctl is not None and ctl.isVisible() and not getattr(ctl, "_hiding", False):
+            if (cur or img) and ctl is not None and ctl.isVisible() and not getattr(ctl, "_hiding", False):
                 g = ctl.geometry()
                 if g.top() > vr.center().y() and g.top() < vr.bottom():
                     bar = vr.bottom() - g.top()          # balk in beeld: ondertitel erboven
             o = m.sub_options()
-            key = (repr(cur), vr.getRect(), bar, repr(o))
+            key = (repr(cur), vr.getRect(), bar, repr(o), img and img[0], p.subs.sid, repr(p._zoom) if img else "")
             if key == self.key:
                 return
             self.key = key
+            self.pics = []
             self.layout_text(cur, vr, bar, o)
+            if img:
+                self.layout_image(img, vr, bar, o)
             if not self.isVisible():
                 self.setWindowOpacity(1.0)
                 self.show()
@@ -437,7 +470,32 @@ def make_layer(main):
                 self.y0 = t0
                 self.setGeometry(vr.x(), vr.y() + t0, W, max(1, t1 - t0))
 
+        def layout_image(self, img, vr, bar, o):
+            import dsengine
+            import dspgs
+            from PySide6.QtGui import QImage
+            _i, cw, ch, objs = img
+            W, H, pl = vr.width(), vr.height(), self.main.player
+            vp = pl.cached("video-params")[1] or {}
+            va = vp.get("aspect") or 16 / 9
+            rect = dsengine.zoom_rect(W, H, va, {**pl._zoom, "video-zoom": 0.0})
+            size = max(0.6, min(1.7, float(o["sub-font-size"]) / 38))
+            for (x, y, w, h), (_x, _y, iw, ih, px, col) in zip(dspgs.place(objs, cw, ch, rect, (W, H), bar, size), objs):
+                im = QImage(px, iw, ih, iw, QImage.Format_Indexed8)
+                im.setColorTable(col)
+                self.pics.append((QRectF(x, y, w, h), im.convertToFormat(QImage.Format_ARGB32_Premultiplied)))
+            t0 = max(0, int(min(r.top() for r, _ in self.pics)) - 2)
+            t1 = min(H, int(max(r.bottom() for r, _ in self.pics)) + 3)
+            self.y0 = t0
+            self.setGeometry(vr.x(), vr.y() + t0, W, max(1, t1 - t0))
+
         def _paint(self, p):
+            if getattr(self, "pics", None):
+                p.setRenderHint(p.RenderHint.SmoothPixmapTransform)
+                p.translate(0, -self.y0)
+                for r, im in self.pics:
+                    p.drawImage(r, im)
+                return
             if not self.draw:
                 return
             o, k = self.o, self.k

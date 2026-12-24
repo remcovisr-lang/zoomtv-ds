@@ -7,6 +7,7 @@ een stream seconden nodig heeft om te openen.
 
 Waarden die ZoomTV vaak opvraagt (tijd, duur, pauze, sporen, ...) houdt de speler-thread bij in een gedeeld
 geheugen; lezen daaruit wacht dus nooit."""
+import base64
 import ctypes
 import gc
 import math
@@ -1081,6 +1082,7 @@ class _Engine:
             import dssubs
             subs = dssubs.MkvSubs(lambda tl: self.send({"subtracks": [seq, tl]}),
                                   lambda c: self.send({"cues": [seq, c]}), self.log)
+            subs.on_image = lambda num, t, data: self.send({"pgs": [seq, num, t, base64.b64encode(data).decode("ascii")]})
             subs.on_hdr = lambda kind: self.hdr_hint(seq, kind)
             self._hdr_asked, self.hdr_kind = False, ""
             local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort, subs)
@@ -1529,6 +1531,9 @@ class DSPlayer:
                     self.on_hdr(d["hdr"][1])
             elif "subtracks" in d:
                 self.subs.add_tracks(*d["subtracks"])
+            elif "pgs" in d:
+                s, num, t, data = d["pgs"]
+                self.subs.add_image(s, num, t, base64.b64decode(data))
             elif "cues" in d:
                 self.subs.add_cues(*d["cues"])
             elif "log" in d:

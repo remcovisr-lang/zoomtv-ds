@@ -174,3 +174,15 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 ## Stand 24-12-2026, 19:08
 - 1.0.3 staat openbaar; gebruiker meldt "lijkt oki" (volledig scherm bij starten / bijwerken). Screensaver-oplossing nog niet apart bevestigd.
 - Volgende punten: beeld-in-beeld (alleen bij 2 verbindingen), beeld-ondertitels (PGS/DVB) en teletekst, trage DNS (11 s, PrivadoVPN?).
+
+## 1.1.0 (24-12-2026, 19:25)
+- Tweede beeld (`tweedebeeld.py`, in zoomtv_ds.py `_open_second`): eigen venster, eigen speler-proces (`DSPlayer(second=True)`, omgeving
+  ZOOMTVDS_TWEEDE=1: eigen buffer van 1 GB, ruimt die van het eerste niet op) en eigen account. Klein zwevend of heel scherm op een ander scherm. Zenderlijst
+  per account uit de opslag van ZoomTV (`_cache_load`) en daarna vers. Zelfde account met max 1 verbinding: wordt geweigerd / tweede stopt.
+  Geluid: één van beide. Het venster wordt nooit opnieuw gemaakt (vlaggen niet wijzigen), anders is madVR zijn venster kwijt.
+  Windows-HDR wordt alleen voor het grote beeld geregeld.
+- Beeld-ondertitels (`dspgs.py`): PGS uit mkv via dssubs.MkvSubs.on_image -> SubStore.pgs -> SubLayer.layout_image. Vergeleken met ffmpeg: gelijk.
+  Nog niet: VobSub, DVB-ondertitels en teletekst op tv-zenders.
+- Trage DNS: adressen waarvan het opzoeken > 1 s duurde staan in `%APPDATA%\\ZoomTV DS\\cache\\adressen.json` (14 dagen, ververst op de achtergrond).
+  tsrelay.py mag geen config.py importeren (die laadt Qt, zit niet in het speler-programma).
+- Test: tests\\tweedetest.bat.
