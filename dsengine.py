@@ -93,6 +93,31 @@ def _com():
         COMMETHOD([], HRESULT, "RepaintVideo"),
     ]
 
+    class IMadVRExternalPixelShaders(IUnknown):         # mvrInterfaces.h (MPC-HC)
+        _iid_ = GUID("{B6A6D5D4-9637-4C7D-AAAE-BC0B36F5E433}")
+        _methods_ = [COMMETHOD([], HRESULT, "ClearPixelShaders", (["in"], ctypes.c_int)),
+                     COMMETHOD([], HRESULT, "AddPixelShader", (["in"], ctypes.c_char_p), (["in"], ctypes.c_char_p),
+                               (["in"], ctypes.c_int), (["in"], c_void_p))]
+
+    class IMadVRCommand(IUnknown):
+        _iid_ = GUID("{5E9599D1-C5DB-4A84-98A9-09BC5F8F1B79}")
+        _methods_ = [COMMETHOD([], HRESULT, "SendCommand", (["in"], ctypes.c_char_p)),
+                     COMMETHOD([], HRESULT, "SendCommandBool", (["in"], ctypes.c_char_p), (["in"], ctypes.c_bool)),
+                     COMMETHOD([], HRESULT, "SendCommandInt", (["in"], ctypes.c_char_p), (["in"], ctypes.c_int))]
+
+    class IExFilterConfig(IUnknown):                    # MPC Video Renderer
+        _iid_ = GUID("{37CBDF10-D65E-4E5A-8F37-40E0C8EA1695}")
+        _methods_ = [COMMETHOD([], HRESULT, n, (["in"], ctypes.c_char_p), (["in"], c_void_p)) for n in
+                     ("Flt_GetBool", "Flt_GetInt", "Flt_GetInt64", "Flt_GetDouble")] + \
+                    [COMMETHOD([], HRESULT, n, (["in"], ctypes.c_char_p), (["in"], c_void_p), (["in"], c_void_p)) for n in
+                     ("Flt_GetString", "Flt_GetBin")] + \
+                    [COMMETHOD([], HRESULT, "Flt_SetBool", (["in"], ctypes.c_char_p), (["in"], ctypes.c_bool)),
+                     COMMETHOD([], HRESULT, "Flt_SetInt", (["in"], ctypes.c_char_p), (["in"], ctypes.c_int)),
+                     COMMETHOD([], HRESULT, "Flt_SetInt64", (["in"], ctypes.c_char_p), (["in"], c_longlong)),
+                     COMMETHOD([], HRESULT, "Flt_SetDouble", (["in"], ctypes.c_char_p), (["in"], c_double)),
+                     COMMETHOD([], HRESULT, "Flt_SetString", (["in"], ctypes.c_char_p), (["in"], c_void_p), (["in"], ctypes.c_int)),
+                     COMMETHOD([], HRESULT, "Flt_SetBin", (["in"], ctypes.c_char_p), (["in"], c_void_p), (["in"], ctypes.c_int))]
+
     class FILTER_INFO(Structure):
         _fields_ = [("achName", c_wchar * 128), ("pGraph", c_void_p)]
 
@@ -176,18 +201,94 @@ def _com():
         COMMETHOD([], HRESULT, "Enable", (["in"], ctypes.c_long), (["in"], DWORD)),
     ]
     quartz = comtypes.client.GetModule("quartz.dll")
-    _ifaces = dict(comtypes=comtypes, GUID=GUID, IUnknown=IUnknown, IPin=IPin, IBaseFilter=IBaseFilter,
+    class IBasicVideo2(quartz.IBasicVideo):
+        _iid_ = GUID("{329BB360-F6EA-11D1-9038-00A0C9697298}")
+        _methods_ = [COMMETHOD([], HRESULT, "GetPreferredAspectRatio", (["out"], POINTER(ctypes.c_long)),
+                               (["out"], POINTER(ctypes.c_long)))]
+
+    _ifaces = dict(IMadVRExternalPixelShaders=IMadVRExternalPixelShaders, IMadVRCommand=IMadVRCommand,
+                   IExFilterConfig=IExFilterConfig, IBasicVideo2=IBasicVideo2,
+                   comtypes=comtypes, GUID=GUID, IUnknown=IUnknown, IPin=IPin, IBaseFilter=IBaseFilter,
                    IGraphBuilder=IGraphBuilder, IFileSourceFilter=IFileSourceFilter, IMediaSeeking=IMediaSeeking,
                    IAMStreamSelect=IAMStreamSelect, FILTER_INFO=FILTER_INFO, quartz=quartz,
                    IMFGetService=IMFGetService, IMFVideoDisplayControl=IMFVideoDisplayControl)
     return _ifaces
 
 
+ZOOM0 = {"mode": 0, "strength": 30, "crop": 5, "video-zoom": 0.0, "video-pan-x": 0.0, "video-pan-y": 0.0}
+
+# Superzoom: zelfde formule en zelfde scherpe (Catmull-Rom) bemonstering als de mpv-shader van ZoomTV.
+_SZ_BODY = """
+#define A %(a).5f
+#define C %(c).5f
+float4 crw(float t) {
+    float t2 = t * t, t3 = t2 * t;
+    return float4(-0.5*t3 + t2 - 0.5*t, 1.5*t3 - 2.5*t2 + 1.0, -1.5*t3 + 2.0*t2 + 0.5*t, 0.5*t3 - 0.5*t2);
+}
+float4 zoomed(float2 pos, float2 size) {
+    float x = pos.x * 2.0 - 1.0;
+    float xs = A * x + (1.0 - A) * x * x * x;
+    float2 p = float2(xs * 0.5 + 0.5, 0.5 + (pos.y - 0.5) * (1.0 - C)) * size - 0.5;
+    float2 f = floor(p);
+    float4 wx = crw(p.x - f.x), wy = crw(p.y - f.y);
+    float2 m = size - 1.0;
+    float4 c = 0;
+    [unroll] for (int j = 0; j < 4; j++) {
+        float4 r = 0;
+        [unroll] for (int i = 0; i < 4; i++)
+            r += wx[i] * TEX((clamp(f + float2(i - 1, j - 1), 0.0, m) + 0.5) / size);
+        c += wy[j] * r;
+    }
+    return c;
+}
+"""
+SZ_DX9 = """sampler s0 : register(s0);
+float4 p0 : register(c0);
+#define TEX(uv) tex2Dlod(s0, float4(uv, 0, 0))
+""" + _SZ_BODY + """
+float4 main(float2 tex : TEXCOORD0) : COLOR { return zoomed(tex, p0.xy); }
+"""
+SZ_DX11 = """Texture2D t0_ : register(t0);
+SamplerState s0_ : register(s0);
+cbuffer K : register(b0) { float2 pxy; float2 wh; uint counter; float clock_; float r1; float r2; };
+#define TEX(uv) t0_.SampleLevel(s0_, uv, 0)
+""" + _SZ_BODY + """
+struct PS_INPUT { float4 Pos : SV_POSITION; float2 Tex : TEXCOORD; };
+float4 main(PS_INPUT i) : SV_Target { return zoomed(i.Tex, wh); }
+"""
+
+
+def sz_params(win_aspect, vid_aspect, z):
+    """(helling in het midden, bijsnijden) voor Superzoom, of None als het beeld al (bijna) even breed is."""
+    crop = max(0, min(20, int(z["crop"]))) / 100.0
+    va = vid_aspect / (1.0 - crop)
+    k = win_aspect / va
+    a = max(1.0, min(1.45, 1.0 + (k - 1.0) * max(0.0, min(1.0, z["strength"] / 100.0))))
+    return None if a <= 1.01 and crop == 0 else (a, crop)
+
+
+def zoom_rect(w, h, va, z):
+    """Waar het hele beeld komt (x, y, breedte, hoogte; mag buiten het venster vallen)."""
+    mode, wa = z["mode"], w / h
+    if mode == 4 or (mode == 1 and sz_params(wa, va, z)):
+        rw, rh = float(w), float(h)
+    else:
+        fit = min(w / va, h)
+        cover = max(w / va, h)
+        rh = {2: cover, 3: (fit + cover) / 2}.get(mode, fit)
+        rw = rh * va
+    f = 2.0 ** z["video-zoom"]
+    rw, rh = rw * f, rh * f
+    return (w - rw) / 2 + z["video-pan-x"] * rw, (h - rh) / 2 + z["video-pan-y"] * rh, rw, rh
+
+
 class _Graph:
     """Eén geopende stream/film (leeft alleen in de speler-thread)."""
 
-    def __init__(self, url, owner, size, log, renderer="madvr"):
+    def __init__(self, url, owner, size, log, renderer="madvr", zoom=None):
         self.owner = owner
+        self.zoom, self.shader_key, self.win = dict(zoom or ZOOM0), None, (1, 1)
+        self.shaders = self.cmd = None
         self.evr = self.evr_hwnd = None
         X = _com()
         cc = X["comtypes"]
@@ -214,6 +315,17 @@ class _Graph:
                 g.AddFilter(f, name)
         if self.renderer == "evr":
             self._evr_window(rend, size)
+        try:
+            if self.renderer == "madvr":
+                self.shaders = rend.QueryInterface(X["IMadVRExternalPixelShaders"])
+                self.cmd = rend.QueryInterface(X["IMadVRCommand"])
+                # anders verdwijnen balk en menu's achter het beeld in volledig scherm
+                self.cmd.SendCommandBool(b"disableExclusiveMode", True)
+                self.cmd.SendCommandBool(b"disableSeekbar", True)
+            elif self.renderer == "mpcvr":
+                self.shaders = rend.QueryInterface(X["IExFilterConfig"])
+        except Exception as e:
+            log(f"DS: extra functies van {self.renderer} niet beschikbaar ({e})")
         en = src.EnumPins()
         self.pins = []
         while True:
@@ -289,7 +401,7 @@ class _Graph:
         self.evr = rend.QueryInterface(X["IMFGetService"]).GetService(
             byref(G("{1092A86C-AB1A-459A-A336-831FBC4D11FF}")), byref(X["IMFVideoDisplayControl"]._iid_))
         self.evr.SetVideoWindow(self.evr_hwnd)
-        self.evr.SetAspectRatioMode(1)                  # beeldverhouding behouden, zwarte randen
+        self.evr.SetAspectRatioMode(0)                  # wij rekenen de plaats van het beeld zelf uit
 
     def video_size(self):
         if self.evr is not None:
@@ -301,6 +413,67 @@ class _Graph:
         except Exception:
             w, h = self.bv.GetVideoSize()
             return int(w), int(h)
+
+    def aspect(self):
+        """Beeldverhouding zoals bedoeld (SD-zenders hebben geen vierkante pixels)."""
+        try:
+            if self.evr is not None:
+                a, b = (ctypes.c_long * 2)(), (ctypes.c_long * 2)()
+                self.evr.GetNativeVideoSize(a, b)
+                w, h = b[0], b[1]
+            else:
+                w, h = self.bv.QueryInterface(_com()["IBasicVideo2"]).GetPreferredAspectRatio()
+            if w > 0 and h > 0 and 0.3 < w / h < 5:
+                return w / h
+        except Exception:
+            pass
+        w, h = self.video_size()
+        return w / h
+
+    def set_zoom(self, z):
+        self.zoom = dict(z)
+        self.layout()
+
+    def layout(self):
+        """Beeld in het venster plaatsen volgens de zoomstand, en de Superzoom-shader aan/uit zetten."""
+        w, h = self.win
+        try:
+            va = self.aspect()
+        except Exception:
+            return                                      # beeldmaat nog niet bekend; poll() probeert het opnieuw
+        x, y, rw, rh = zoom_rect(w, h, va, self.zoom)
+        try:
+            if self.evr is not None:                    # EVR: zelf uitsnijden wat buiten het venster valt
+                l, t, r, b = max(x, 0), max(y, 0), min(x + rw, w), min(y + rh, h)
+                src = (ctypes.c_float * 4)((l - x) / rw, (t - y) / rh, (r - x) / rw, (b - y) / rh)
+                self.evr.SetVideoPosition(src, (ctypes.c_long * 4)(round(l), round(t), round(r), round(b)))
+            else:
+                self.bv.SetDestinationPosition(round(x), round(y), max(1, round(rw)), max(1, round(rh)))
+        except Exception as e:
+            self.log(f"DS: beeld plaatsen: {e}")
+        self.laid = (w, h, round(va, 4))
+        sz = sz_params(w / h, va, self.zoom) if self.zoom["mode"] == 1 else None
+        key = sz and (round(sz[0], 3), sz[1])
+        if key == self.shader_key or self.shaders is None:
+            return
+        try:
+            if self.renderer == "madvr":
+                self.shaders.ClearPixelShaders(1)
+                if key:
+                    self.shaders.AddPixelShader((SZ_DX9 % {"a": key[0], "c": key[1]}).encode(), b"ps_3_0", 1, None)
+            else:
+                self.shaders.Flt_SetBool(b"cmd_clearPostScaleShaders", True)
+                if key:
+                    code = (SZ_DX11 % {"a": key[0], "c": key[1]}).encode()
+                    name = "Superzoom".encode("utf-16-le")
+                    buf = b"NAME" + len(name).to_bytes(4, "little") + name + b"CODE" + len(code).to_bytes(4, "little") + code
+                    self.shaders.Flt_SetBin(b"cmd_addPostScaleShader", ctypes.cast(ctypes.create_string_buffer(buf), c_void_p),
+                                            len(buf))
+            self.shader_key = key
+            self.log(f"DS: Superzoom {'aan ' + str(key) if key else 'uit'}")
+        except Exception as e:
+            self.shader_key = key                       # niet eindeloos opnieuw proberen
+            self.log(f"DS: Superzoom-shader mislukt ({e})")
 
     def diag(self, when):
         """Waar staat het madVR-venster? (voor 'geen beeld'-gevallen)"""
@@ -364,27 +537,21 @@ class _Graph:
         return names
 
     def place(self, x, y, w, h):
-        if self.evr is not None:
-            w, h = max(1, int(w)), max(1, int(h))
-            try:
+        w, h = max(1, int(w)), max(1, int(h))
+        self.win = (w, h)
+        try:
+            if self.evr is not None:
                 ctypes.windll.user32.MoveWindow(c_void_p(self.evr_hwnd), int(x), int(y), w, h, True)
-                self.evr.SetVideoPosition(None, (ctypes.c_long * 4)(0, 0, w, h))
+            elif self.vw is not None:
+                self.vw.SetWindowPosition(int(x), int(y), w, h)
+        except Exception:
+            pass
+        self.layout()
+        if self.evr is not None:
+            try:
                 self.evr.RepaintVideo()
             except Exception:
-                pass                                    # RepaintVideo mag pas na het eerste beeld
-            return
-        if self.vw is not None:
-            try:
-                w, h = max(1, int(w)), max(1, int(h))
-                self.vw.SetWindowPosition(int(x), int(y), w, h)
-                if self.renderer == "mpcvr":            # die wil ook weten waar het beeld in het venster komt
-                    vw, vh = self.video_size()
-                    k = min(w / vw, h / vh)
-                    dw, dh = round(vw * k), round(vh * k)
-                    self.bv.SetDestinationPosition((w - dw) // 2, (h - dh) // 2, dw, dh)
-            except Exception as e:
-                if self.renderer == "mpcvr":
-                    self.log(f"DS: MPC Video Renderer plaatsen: {e}")
+                pass                                    # mag pas na het eerste beeld
 
     def close(self):
         for fn in (lambda: self.mc.Stop(), lambda: setattr(self.vw, "Visible", 0),
@@ -394,7 +561,7 @@ class _Graph:
             except Exception:
                 pass
         self.mc = self.ev = self.ms = self.audio = self.bv = self.ss = self.vw = self.src = self.graph = None
-        self.evr = None
+        self.evr = self.shaders = self.cmd = None
         gc.collect()
         if self.evr_hwnd:
             ctypes.windll.user32.DestroyWindow(c_void_p(self.evr_hwnd))
@@ -457,6 +624,7 @@ class _Engine:
         import tsrelay
         self.relay = tsrelay.Relay(log)
         self.renderer = "madvr"
+        self.zoom = dict(ZOOM0)
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
 
     def set(self, **kw):
@@ -495,6 +663,10 @@ class _Engine:
                     self.do(["load", *self._cur])
                     if pos:
                         self.cmd(("seek", str(pos), "absolute"))
+        elif kind == "zoom":
+            self.zoom.update(job[1])
+            if self.g is not None:
+                self.g.set_zoom(self.zoom)
         elif kind == "warm":
             import tsrelay
             tsrelay.DNS.warm(job[1])
@@ -512,37 +684,10 @@ class _Engine:
         self.flush()
 
     def madvr_key(self, vk, ctrl):
-        """Toets aan madVR geven (Ctrl+J = madVR-gegevens aan/uit). madVR reageert alleen op toetsen als zijn
-        eigen venster de toetsenbordfocus heeft: even de focus geven en de toets 'indrukken'. ZoomTV DS haalt
-        de focus daarna zelf terug. (Geen herstart van de zender meer, zoals in de eerste poging.)"""
-        user32 = ctypes.windll.user32
-        mine = []
-        pid = os.getpid()
-        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-
-        def cb(h, _):
-            p = DWORD()
-            user32.GetWindowThreadProcessId(ctypes.c_void_p(h), byref(p))
-            if p.value == pid and user32.IsWindowVisible(ctypes.c_void_p(h)):
-                mine.append(h)
-            return True
-        user32.EnumChildWindows(ctypes.c_void_p(self.owner), WNDENUMPROC(cb), None)
-        if not mine:
-            self.log("DS: geen madVR-venster gevonden voor de toets")
+        """Toets aan madVR geven via zijn eigen opdracht 'keyPress' (Ctrl+J = madVR-gegevens aan/uit)."""
+        if self.g is None or self.g.cmd is None:
             return
-        gui = user32.GetWindowThreadProcessId(ctypes.c_void_p(self.owner), None)
-        me = ctypes.windll.kernel32.GetCurrentThreadId()
-        user32.AttachThreadInput(me, gui, True)
-        try:
-            user32.SetFocus(ctypes.c_void_p(mine[0]))
-            if ctrl:
-                user32.keybd_event(0x11, 0, 0, 0)
-            user32.keybd_event(vk, 0, 0, 0)
-            user32.keybd_event(vk, 0, 2, 0)
-            if ctrl:
-                user32.keybd_event(0x11, 0, 2, 0)
-        finally:
-            user32.AttachThreadInput(me, gui, False)
+        self.g.cmd.SendCommandInt(b"keyPress", vk | (0x100 << 8 if ctrl else 0))    # bytes: toets, shift, ctrl, alt
         self.log("DS: toets naar madVR gestuurd")
 
     def open(self, url, ua=None):
@@ -554,7 +699,7 @@ class _Engine:
             try:
                 if local is None:
                     raise RuntimeError("overgeslagen" if self.abort() else "geen stream")
-                self.g = _Graph(local, self.owner, self.size, self.log, self.renderer)
+                self.g = _Graph(local, self.owner, self.size, self.log, self.renderer, self.zoom)
             except Exception as e:
                 self.log(f"DS: openen mislukt: {e}")
                 self.relay.close()
@@ -722,6 +867,11 @@ class _Engine:
             self._last_pos, self._last_pos_t = pos, now
         stalled = not paused and pos is not None and now - self._last_pos_t > 1.5
         self.set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled, "paused-for-cache": stalled})
+        try:                                             # beeldmaat (net) bekend of veranderd: opnieuw plaatsen
+            if getattr(g, "laid", None) != (*g.win, round(g.aspect(), 4)):
+                g.layout()
+        except Exception:
+            pass
         if getattr(self, "_diag_at", 0) and now > self._diag_at:
             self._diag_at = 0
             g.diag(f"3 s na start (venster {self.size})")
@@ -849,6 +999,7 @@ class DSPlayer:
         self._wlock = threading.Lock()
         self._proc = None
         self._host_cmd = None
+        self._zoom = dict(ZOOM0)
         self._renderer = renderer if renderer in RENDERERS else "madvr"
         self._hwnd = int(video_widget.winId())
         self._size = (0, 0, 1, 1)
@@ -885,6 +1036,7 @@ class DSPlayer:
         for k in ("volume", "mute"):
             self._send(["set", k, self._cache.get(k)])
         self._send(["renderer", self._renderer])
+        self._send(["zoom", self._zoom])
 
     def _reader(self, proc):
         for line in proc.stdout:
@@ -957,6 +1109,12 @@ class DSPlayer:
         except Exception:
             p.kill()
 
+    def set_zoom(self, **kw):
+        new = {**self._zoom, **kw}
+        if new != self._zoom:
+            self._zoom = new
+            self._send(["zoom", new])
+
     def warm(self, url):
         """Servernaam vast opzoeken, zodat de eerste zender meteen opent."""
         if url:
@@ -988,10 +1146,14 @@ class DSPlayer:
         with self._lock:
             if name in self._cache:
                 return self._cache[name]
+        if name in ("video-zoom", "video-pan-x", "video-pan-y"):
+            return self._zoom[name]
         return self._opts.get(name)
 
     def __setitem__(self, name, value):
         self._opts[name] = value
+        if name in ("video-zoom", "video-pan-x", "video-pan-y"):
+            self.set_zoom(**{name: max(-2.0, min(3.0, float(value)))})
         if name in ("pause", "volume", "mute", "speed", "aid", "sid", "vid"):
             if isinstance(value, bool):
                 value = "yes" if value else "no"

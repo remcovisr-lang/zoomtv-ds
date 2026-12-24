@@ -68,6 +68,10 @@ def init_player(self):
         self.player["volume"] = int(self.s["volume"])
     except Exception:
         pass
+    try:
+        self.windowHandle().screenChanged.connect(lambda *_: QTimer.singleShot(800, self._zoom_for_screen))
+    except Exception:
+        pass
     self.poll_timer.start()
     self.epg_timer.start()
     self.rec_timer = QTimer(self)
@@ -97,7 +101,7 @@ def _open_pip(self, i):
 M = Z.MainWindow
 M.init_player = init_player
 for _name in ("update_vsr", "_flip_tick", "_apply_shaders", "update_hdr", "_perf_adapt", "_check_passthrough",
-              "update_present", "_set_fps_override", "_auto_refresh", "update_superzoom", "_speed_check",
+              "update_present", "_set_fps_override", "_auto_refresh", "_set_aspect_override", "clear_superzoom", "_speed_check",
               "_restore_hz", "_kick_video", "win_hdr_restore"):
     if hasattr(M, _name):
         setattr(M, _name, _nothing)
@@ -114,6 +118,28 @@ def _vod_watchdog(self, v, pos, idle):
 
 
 M._vod_watchdog = _vod_watchdog
+
+
+def _update_superzoom(self):
+    """Zoomstand en Superzoom-instellingen naar de speler; die rekent de plaats van het beeld zelf uit."""
+    if self.player:
+        self.player.set_zoom(mode=int(self.zoom_mode), strength=int(self.s["superzoom_strength"]),
+                             crop=int(self.s["superzoom_crop"]))
+
+
+_orig_set_zoom = M.set_zoom
+
+
+def _set_zoom(self, mode, *a, **k):
+    _orig_set_zoom(self, mode, *a, **k)
+    self.update_superzoom()
+    if self.zoom_mode == 1 and not k.get("quiet") and (self.s.get("ds_renderer") or "madvr") == "evr":
+        self.osd("Superzoom werkt met madVR en MPC Video Renderer, niet met EVR", 4000)
+
+
+M.update_superzoom = _update_superzoom
+M.set_zoom = _set_zoom
+M.start_autocrop = lambda self, gen: self.osd("Zwarte balken weghalen zit (nog) niet in ZoomTV DS", 3000)
 _orig_menu = M.build_context_menu
 
 
@@ -136,7 +162,8 @@ def _set_renderer(self, key):
     self.s["ds_renderer"] = key
     self.save_now()
     self.player.set_renderer(key)
-    self.osd(f"Beeldweergave: {dsengine.RENDERERS[key][1]}", 3000)
+    extra = " (zonder Superzoom)" if key == "evr" and self.zoom_mode == 1 else ""
+    self.osd(f"Beeldweergave: {dsengine.RENDERERS[key][1]}{extra}", 3000)
 
 
 M.build_context_menu = _build_context_menu
@@ -205,8 +232,8 @@ def main():
                 if e.type() == QEvent.KeyPress and time.time() > self.busy_until:
                     self.busy_until = time.time() + 1.5
                     mw = getattr(app, "main_window", None)
-                    if mw is not None:        # doorsturen naar het speler-proces werkte niet: madVR luistert dan niet
-                        mw.osd("Sluit ZoomTV DS en start madvr_info.bat: daar werkt Ctrl+J", 5000)
+                    if mw is not None and mw.player:
+                        mw.player.madvr_key(0x4A, True)
                 return True
             return False
     app._madvr_keys = _MadvrKeys()
