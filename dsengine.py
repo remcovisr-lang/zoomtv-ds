@@ -16,6 +16,7 @@ import queue
 import threading
 import time
 import traceback
+import zlib
 from ctypes import POINTER, Structure, byref, c_double, c_longlong, c_void_p, c_wchar
 from ctypes.wintypes import DWORD, LPCWSTR, ULONG
 
@@ -320,6 +321,16 @@ def zoom_rect(w, h, va, z):
     f = 2.0 ** z["video-zoom"]
     rw, rh = rw * f, rh * f
     return (w - rw) / 2 + z["video-pan-x"] * rw, (h - rh) / 2 + z["video-pan-y"] * rh, rw, rh
+
+
+def _pack(x):
+    """Ondertitel van een zender als JSON: plaatjes ingepakt"""
+    return {**x, "objs": [[*o[:4], base64.b64encode(zlib.compress(o[4], 1)).decode("ascii"), o[5]] for o in x["objs"]]} if "objs" in x else x
+
+
+def _unpack(x):
+    return {**x, "objs": [(*o[:4], zlib.decompress(base64.b64decode(o[4])), o[5] + [0] * (256 - len(o[5]))) for o in x["objs"]]} \
+        if "objs" in x else x
 
 
 def find_bars(data, w, h, bpp, stride):
@@ -1083,6 +1094,9 @@ class _Engine:
             subs = dssubs.MkvSubs(lambda tl: self.send({"subtracks": [seq, tl]}),
                                   lambda c: self.send({"cues": [seq, c]}), self.log)
             subs.on_image = lambda num, t, data: self.send({"pgs": [seq, num, t, base64.b64encode(data).decode("ascii")]})
+            subs.on_live = lambda num, t, x: self.send({"live": [seq, num, t, _pack(x)]})
+            subs.on_page = lambda p: self.send({"ttx": [seq, p.num, p.sub, p.nat, base64.b64encode(p.raw()).decode("ascii"),
+                                                        [[r, c, ch] for (r, c), ch in p.extra.items()], p.links]})
             subs.on_hdr = lambda kind: self.hdr_hint(seq, kind)
             self._hdr_asked, self.hdr_kind = False, ""
             local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort, subs)
@@ -1467,7 +1481,9 @@ class DSPlayer:
         self._host_cmd = None
         self._zoom = dict(ZOOM0)
         import dssubs
+        import teletekst
         self.subs, self._seq, self._pos_t = dssubs.SubStore(), 0, 0.0
+        self.ttx = teletekst.Pages()
         self._renderer = renderer if renderer in RENDERERS else "madvr"
         self._hwnd = int(video_widget.winId())
         self._size = (0, 0, 1, 1)
@@ -1531,6 +1547,12 @@ class DSPlayer:
                     self.on_hdr(d["hdr"][1])
             elif "subtracks" in d:
                 self.subs.add_tracks(*d["subtracks"])
+            elif "live" in d:
+                s, num, t, x = d["live"]
+                self.subs.add_live(s, num, t, _unpack(x))
+            elif "ttx" in d:
+                if d["ttx"][0] == self._seq:
+                    self.ttx.add(*d["ttx"][1:])
             elif "pgs" in d:
                 s, num, t, data = d["pgs"]
                 self.subs.add_image(s, num, t, base64.b64decode(data))
@@ -1676,6 +1698,7 @@ class DSPlayer:
                                 "core-idle": True, "track-list": [], "video-params": None, "audio-params": None})
         self._seq += 1
         self.subs.reset(self._seq)
+        self.ttx.clear()
         self._sub_files(url)
         self._send(["load", url, self._opts.get("user-agent"), self._seq])
 

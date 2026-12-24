@@ -15,7 +15,7 @@ import time
 if os.environ.get("ZOOMTVDS_BUILDCHECK"):
     try:
         from PySide6 import QtCore, QtGui, QtNetwork, QtWidgets  # noqa: F401
-        import dsengine, dsosd, dssubs, hevcinfo, zoomtv  # noqa: E401,F401
+        import dsengine, dsosd, dssubs, hevcinfo, teletekst, zoomtv  # noqa: E401,F401
         os._exit(0)
     except BaseException:
         import traceback
@@ -90,6 +90,10 @@ def init_player(self):
     self.player.on_hdr = self._hdr_signal.kind.emit
     import dsosd
     self._msg_osd = dsosd.MessageOsd(self)
+    import teletekst
+    self._ttx = teletekst.Reader(self, ds_log)
+    sc = Z.QShortcut(Z.QKeySequence("X"), self)
+    sc.activated.connect(self._ttx.toggle)
     self._hdr_signal.text.connect(self._msg_osd.message)
     self.player.on_text = self._hdr_signal.text.emit
     self.player.warm(self.s.get("xt_server"))
@@ -380,6 +384,8 @@ def _build_context_menu(self):
     tw.addAction("Klein venster op dit scherm", lambda: _open_second(self, False))
     if _second(self):
         tw.addAction("Tweede beeld sluiten", self.close_pip)
+    if getattr(self, "_ttx", None) is not None:
+        m.addAction(Z.T.micon("list"), "Teletekst\tX", self._ttx.toggle)
     sub = m.addMenu(Z.T.micon("zoom"), "Beeldweergave")
     grp = QActionGroup(sub)
     cur = self.s.get("ds_renderer") or "madvr"
@@ -400,6 +406,21 @@ def _set_renderer(self, key):
 
 
 M.build_context_menu = _build_context_menu
+_orig_handle_key = M.handle_key
+
+
+def _handle_key(self, k):
+    """Teletekst open: cijfers, pijltjes, Backspace en Esc zijn dan voor teletekst."""
+    r = getattr(self, "_ttx", None)
+    if r is not None and r.active() and r.key(k):
+        return None
+    return _orig_handle_key(self, k)
+
+
+M.handle_key = _handle_key
+import extras                                       # noqa: E402
+_k = next((k for k in extras.KEYS if any("ndertitel" in what for _t, what in k[2])), extras.KEYS[-1])
+_k[2].append(("X", "Teletekst (cijfers = pagina, pijltjes = bladeren)"))
 M.vsr_state = lambda self: 0.0
 M.hdr_info = lambda self: {"pq": "HDR10", "hlg": "HLG"}.get((self.prop("video-params") or {}).get("gamma"), "")
 

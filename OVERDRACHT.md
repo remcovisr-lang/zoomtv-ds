@@ -75,7 +75,7 @@ ondertitels (mkv-tekst, losse bestanden, OpenSubtitles).
   en stuurt sporen/regels naar het venster-proces (SubStore). Lokale mkv's gaan daarom ook door het doorgeefluik.
 - Getekend door een eigen Qt-laag (make_layer) met ZoomTV's `sub_options()`; los van Superzoom en weergave.
 - Losse bestanden (.srt/.vtt/.ass) en OpenSubtitles via dezelfde "sub-add"; timing en taalkeuze zoals in ZoomTV.
-- Niet: beeld-ondertitels (PGS/VobSub), DVB/teletekst bij live tv, tekstsporen in mp4.
+- Niet: VobSub, tekstsporen in mp4. (PGS vanaf 1.1.0, DVB en teletekst bij live tv vanaf 1.2.0.)
 - `tests\ondertiteltest.bat` -> `subtest.log`.
 
 ## Live pauzeren/terugspoelen en HDR (24-12-2026)
@@ -193,3 +193,15 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   de uitklapvensters en `_dark_palette(app)`: donkere basiskleuren voor alles zonder eigen stijl. Gebruiker: twee providers tegelijk werkt.
 - 1.1.2 (24-12, 20:05): tweede beeld begint bewust stil (keuze gebruiker) met grote, aanklikbare melding "Geluid uit, druk op M". Gebruiker meldde
   "geen geluid op 2de scherm"; geluid na M is bevestigd (hoorbaar).
+
+## 1.2.0 (24-12-2026, 20:30): ondertitels van tv-zenders en teletekst
+- Speler-proces: `tsrelay.Live` geeft elke brok na de index aan `tssubs.TsSubs` (leest de PMT: DVB 0x59, teletekst 0x56). `dvbsub.py` = DVB-plaatjes,
+  `ttx.py` = teletekst (kleuren, accenten X/26, links X/27, dubbele hoogte). Een fout daarin stopt alleen de ondertitels, nooit de zender.
+- Naar het venster: `live` (ondertitel) en `ttx` (pagina) -> `dssubs.LiveTrack` / `teletekst.Pages`. Tijden zijn die van de index, dus ook goed bij terugspoelen.
+- Vanzelf aan: alleen gewone Nederlandse DVB-ondertitels. 888 / slechthorenden pas als je ze kiest; die keuze geldt daarna ook op volgende zenders
+  (tot "Uit" of herstart).
+- Teletekst-lezer `teletekst.py`: toets X of menu. Pagina's van de zender; geeft die niets door, dan NOS Teletekst via internet
+  (`teletekst-data.nos.nl/json/<pagina>`, ververst om de 45 s zolang de lezer open is).
+- Tests: `tests/test_tvsubs.py` (coders in `tests/tvmaker.py` staan los van de decoders; ffmpeg toont die testzender ook goed), op de pc
+  `tests\teleteksttest.bat` -> ttxtest.log.
+- Nog onbekend: of de providers van de gebruiker DVB-ondertitels/teletekst doorgeven. Het logboek meldt per zender "in deze zender: ...".

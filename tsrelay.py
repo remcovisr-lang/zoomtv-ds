@@ -138,7 +138,7 @@ class TsStart:
     def __init__(self):
         self.rest = b""
         self.pat = self.pmt_pid = self.vpid = self.kind = None
-        self.pmt, self.pmt_new = b"", b""
+        self.pmt, self.pmt_new, self.pmt_sec = b"", b"", b""
         self.no_video = self.started = False
         self.held = bytearray()          # alles sinds het begin van het huidige beeld
         self.all = bytearray()           # alles (voor als er geen compleet beeld komt)
@@ -210,6 +210,7 @@ class TsStart:
         return False
 
     def _parse_pmt(self, s):
+        self.pmt_sec = bytes(s)                 # voor ondertitels en teletekst (tssubs.py)
         i = 12 + ((s[10] & 0x0F) << 8 | s[11])
         found = None
         while i + 5 <= len(s):
@@ -301,7 +302,8 @@ class Writer(threading.Thread):
 class Live:
     """Live zender: haalt de stream op, bewaart hem op schijf (tsstore) en geeft hem door vanaf een gekozen plek."""
 
-    def __init__(self, url, ua, log, patience=(25,)):
+    def __init__(self, url, ua, log, patience=(25,), subs=None):
+        self.subs, self.tv = subs, None             # subs: waar ondertitels/teletekst heen gaan (dsengine)
         self.url, self.ua, self.log, self.patience = url, ua, log, patience
         self.cond = threading.Condition()
         self.mode = None                 # None = bezig, "ts", "direct" (geen transportstream) of "fout"
@@ -327,6 +329,12 @@ class Live:
                 self.index.feed(data)
                 self.index.trim(self.store.start)
             self.cond.notify_all()
+        if self.tv is not None and idx:
+            try:
+                self.tv.feed(data)
+            except Exception as e:
+                self.log(f"DS: ondertitels van de zender gestopt: {e!r}")
+                self.tv = None
 
     def _connect(self):
         for n, wait in enumerate(self.patience):
@@ -373,6 +381,13 @@ class Live:
                 self.store = tsstore.Store()
                 if start.kind:
                     self.index = tsstore.Index(start.kind, start.vpid, _has_key)
+                    try:
+                        import tssubs
+                        if self.subs and start.pmt_sec:
+                            self.tv = tssubs.TsSubs(start.pmt_sec, self.index, self.subs.on_tracks, self.subs.on_live,
+                                                    self.subs.on_page, self.log)
+                    except Exception as e:           # nooit de zender laten mislukken om een ondertitel
+                        self.log(f"DS: ondertitels van de zender: {e!r}")
                 self.log(f"DS: verbonden na {t_conn:.1f} s, data na {t_data - t0:.1f} s, {why} na "
                          f"{time.time() - t0:.1f} s ({start.kind or 'geen beeld'}, {got // 1024} kB)")
             if out:
@@ -730,7 +745,7 @@ class Relay:
             return f"http://127.0.0.1:{port}/{self.n}.{ext if len(ext) < 5 else 'ts'}", True
         if ext in ("m3u8", "mpd"):
             return url, True
-        self.item = it = Live(url, ua, self.log, self.patience)
+        self.item = it = Live(url, ua, self.log, self.patience, subs)
         mode = it.wait(abort)
         if mode == "ts":
             return f"http://127.0.0.1:{port}/{self.n}.ts", it.video

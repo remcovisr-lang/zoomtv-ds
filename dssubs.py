@@ -275,14 +275,38 @@ def parse_file(path):
 
 
 # ---------------------------------------------------------------- sporen en keuze (venster-proces)
+class LiveTrack:
+    """Ondertitels van een tv-zender: elke melding geldt tot de volgende (of tot 'end', hooguit 20 s)."""
+
+    def __init__(self):
+        self.t, self.x = [], []
+
+    def add(self, t, x):
+        i = bisect.bisect_left(self.t, t)
+        if i < len(self.t) and self.t[i] == t:           # zelfde moment: pagina is intussen completer
+            self.x[i] = x
+            return
+        self.t.insert(i, t)
+        self.x.insert(i, x)
+        if len(self.t) > (600 if "objs" in x else 3000):       # plaatjes zijn groter
+            del self.t[:200], self.x[:200]
+
+    def at(self, pos):
+        i = bisect.bisect_right(self.t, pos) - 1
+        if i < 0 or pos > min(self.x[i].get("end", 1e12), self.t[i] + 20):
+            return None
+        return self.t[i], self.x[i]
+
+
 class SubStore:
     def __init__(self, auto_nl=lambda: True):
         self.lock, self.auto_nl = threading.Lock(), auto_nl
+        self.wish = None                    # laatst zelf gekozen soort bij een tv-zender: geldt ook na zappen
         self.reset(0)
 
     def reset(self, seq):
         with self.lock:
-            self.pgs = {}
+            self.pgs, self.live = {}, {}
             self.seq, self.tracks, self.cues, self.sid, self.manual, self.delay = seq, [], {}, None, False, 0.0
 
     def add_tracks(self, seq, tl):
@@ -295,8 +319,14 @@ class SubStore:
                 if t.get("pgs"):
                     import dspgs
                     self.pgs[tid] = dspgs.Track()
+                if t.get("live"):
+                    self.live[tid] = LiveTrack()
+                    self.tracks[-1].update(codec="teletext" if t["live"] == "text" else "dvb_subtitle", kind=t["live"], hoh=t.get("hoh"))
+                    if self.sid is None and not self.manual and self.wish == (t["live"], t["lang"].lower() in NL):
+                        self.sid = tid
             if self.sid is None and not self.manual and self.auto_nl():
-                nl = [t for t in self.tracks if t["lang"].lower() in NL]
+                # tv: vertaling (DVB) vanzelf aan, maar 888/slechthorenden alleen als je er zelf om vraagt
+                nl = [t for t in self.tracks if t["lang"].lower() in NL and not t.get("hoh")]
                 full = [t for t in nl if not re.search(r"forced|geforceerd|sdh", t["title"] or "", re.I)]
                 if nl:                                   # liever tekst dan plaatjes: scherper en zelf op te maken
                     self.sid = sorted(full or nl, key=lambda t: t["id"] in self.pgs)[0]["id"]
@@ -323,9 +353,21 @@ class SubStore:
             if seq == self.seq and tid in self.pgs:
                 self.pgs[tid].add(t, data)
 
+    def add_live(self, seq, num, t, x):
+        with self.lock:
+            tid = next((k["id"] for k in self.tracks if k["num"] == num and not k["external"]), None)
+            if seq == self.seq and tid in self.live:
+                self.live[tid].add(t, x)
+
     def image(self, pos):
         """Beeld-ondertitel op dit moment (zie dspgs.Track.at) of None"""
         with self.lock:
+            lv = self.live.get(self.sid)
+            if lv is not None and pos is not None:
+                hit = lv.at(pos - self.delay)
+                if hit is None or not hit[1].get("objs"):
+                    return None
+                return (hit[0], *hit[1]["size"], hit[1]["objs"], True)      # True: beeldverhouding van de zender aanhouden
             tr = self.pgs.get(self.sid)
             return tr.at(pos - self.delay) if tr is not None and pos is not None else None
 
@@ -347,7 +389,10 @@ class SubStore:
                 v = int(v)
             except (TypeError, ValueError):
                 v = None
-            self.sid = v if any(t["id"] == v for t in self.tracks) else None
+            t = next((t for t in self.tracks if t["id"] == v), None)
+            self.sid = v if t else None
+            if self.live:
+                self.wish = (t["kind"], t["lang"].lower() in NL) if t and t.get("kind") else None
 
     def cycle(self):
         ids = [t["id"] for t in self.tracks] + [None]
@@ -359,6 +404,10 @@ class SubStore:
     def at(self, pos):
         """-> [(tekst, bovenaan)] op dit moment"""
         with self.lock:
+            lv = self.live.get(self.sid)
+            if lv is not None and pos is not None:
+                hit = lv.at(pos - self.delay)
+                return [(hit[1]["text"], hit[1].get("top", False))] if hit and hit[1].get("text") else []
             c = self.cues.get(self.sid)
             if not c or pos is None:
                 return []
@@ -372,6 +421,9 @@ class SubStore:
 
 
 # ---------------------------------------------------------------- tekenen
+TTX = ("#000000", "#ff5050", "#50ff50", "#ffff50", "#7090ff", "#ff60ff", "#50ffff", "#ffffff")       # teletekstkleuren, goed leesbaar
+
+
 def make_layer(main):
     from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
@@ -395,7 +447,8 @@ def make_layer(main):
             p = m.player
             if not p or getattr(p, "subs", None) is None:
                 return
-            on = p.subs.sid is not None and not m.video.idle and self.can_show()
+            tx = getattr(m, "_ttx", None)                # teletekst open: geen ondertitels eronder of ertussen
+            on = p.subs.sid is not None and not m.video.idle and self.can_show() and not (tx is not None and tx.active())
             pos = p.position() if on else None
             cur = p.subs.at(pos) if on else []
             img = p.subs.image(pos) if on else None
@@ -449,19 +502,22 @@ def make_layer(main):
             for text, top in cur if cur and cur[0][1] else cur[::-1]:
                 rows = []
                 for ln in text.split("\n"):
+                    col = None
+                    if ln.startswith("\x02"):            # teletekst: kleur per spreker
+                        col, ln = TTX[int(ln[1])], ln[2:]
                     font = fi if ln.startswith("\x01") else f
                     row = ""
                     for w in ln.lstrip("\x01").split(" "):
                         if row and QFontMetricsF(font).horizontalAdvance(row + " " + w) > W * 0.9:
-                            rows.append((row, font))
+                            rows.append((row, font, col))
                             row = w
                         else:
                             row = (row + " " + w) if row else w
-                    rows.append((row, font))
+                    rows.append((row, font, col))
                 y0 = y[top] if top else y[top] - lh * len(rows)
-                for n, (row, font) in enumerate(rows):
+                for n, (row, font, col) in enumerate(rows):
                     w = QFontMetricsF(font).horizontalAdvance(row)
-                    self.draw.append((row, font, (W - w) / 2, y0 + n * lh, w, lh, fm.ascent()))
+                    self.draw.append((row, font, (W - w) / 2, y0 + n * lh, w, lh, fm.ascent(), col))
                 y[top] = y0 + lh * len(rows) + 4 * k if top else y0 - 4 * k
             if self.draw:
                 pad = 14 * k
@@ -474,13 +530,16 @@ def make_layer(main):
             import dsengine
             import dspgs
             from PySide6.QtGui import QImage
-            _i, cw, ch, objs = img
+            _i, cw, ch, objs = img[:4]
             W, H, pl = vr.width(), vr.height(), self.main.player
             vp = pl.cached("video-params")[1] or {}
             va = vp.get("aspect") or 16 / 9
+            if len(img) > 4:                             # tv: 720x576 is uitgerekt naar 16:9
+                k = cw / va / ch
+                objs, ch = [(x, y * k, w, h * k, *o) for x, y, w, h, *o in objs], ch * k
             rect = dsengine.zoom_rect(W, H, va, {**pl._zoom, "video-zoom": 0.0})
             size = max(0.6, min(1.7, float(o["sub-font-size"]) / 38))
-            for (x, y, w, h), (_x, _y, iw, ih, px, col) in zip(dspgs.place(objs, cw, ch, rect, (W, H), bar, size), objs):
+            for (x, y, w, h), (_x, _y, iw, ih, px, col) in zip(dspgs.place(objs, cw, ch, rect, (W, H), bar, size), img[3]):
                 im = QImage(px, iw, ih, iw, QImage.Format_Indexed8)
                 im.setColorTable(col)
                 self.pics.append((QRectF(x, y, w, h), im.convertToFormat(QImage.Format_ARGB32_Premultiplied)))
@@ -503,15 +562,15 @@ def make_layer(main):
             box = o["sub-border-style"] == "opaque-box"
             size, sh = float(o["sub-border-size"]) * k, float(o["sub-shadow-offset"]) * k
             if box:
-                for row, font, x, y, w, h, asc in self.draw:
+                for row, font, x, y, w, h, asc, col in self.draw:
                     if row:
                         p.fillRect(QRectF(x - 8 * k, y, w + 16 * k, h + 0.5), QColor(o["sub-back-color"]))
-            for row, font, x, y, w, h, asc in self.draw:
+            for row, font, x, y, w, h, asc, col in self.draw:
                 path = QPainterPath()
                 path.addText(QPointF(x, y + asc), font, row)
                 if sh and not box:
                     p.fillPath(path.translated(sh, sh), QColor(0, 0, 0, 200))
                 if size and not box:
                     p.strokePath(path, QPen(QColor(o["sub-border-color"]), 2 * size, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                p.fillPath(path, QColor(o["sub-color"]))
+                p.fillPath(path, QColor(col or o["sub-color"]))
     return SubLayer(main)
