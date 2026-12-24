@@ -35,9 +35,9 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
   'paused-for-cache' = tijd staat > 1,5 s stil tijdens spelen (dan herstart ZoomTV's _buffer_watchdog de zender).
 - Sporen via IAMStreamSelect van LAV Splitter (namen "V:", "A:", "S:"). Volume via IBasicAudio (honderdsten dB).
 
-## Stand
-- 24-12-2026: eerste versie van de echte app (stap 1). Op Linux getest met een nagebootste speler (zappen, pauze,
-  menu, film, zoeken, stoppen: geen fouten). Nog NIET op de pc getest met echte DirectShow.
+## Stand (24-12-2026, 16:30): gebruiker vindt het "voor nu goed genoeg"
+Werkt op de pc: zenders, zappen (0,3-0,9 s), films/series, madVR / MPC Video Renderer / EVR, zoomstanden, Superzoom,
+ondertitels (mkv-tekst, losse bestanden, OpenSubtitles).
 
 ## Live zenders openen: opgelost op 24-12-2026 (avond)
 - Alleen geluid: streams beginnen midden in een beeldreeks; LAV liet dan het beeldspoor weg. `tsrelay.py` (lokaal
@@ -78,13 +78,17 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - Niet: beeld-ondertitels (PGS/VobSub), DVB/teletekst bij live tv, tekstsporen in mp4.
 - `tests\ondertiteltest.bat` -> `subtest.log`.
 
-## Plan
-1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.
-   Let op: madVR's exclusieve modus uitzetten als de OSD verdwijnt in volledig beeld.
-2. Superzoom als madVR-shader (IMadVRExternalPixelShaders, zoals MPC-HC) + zoomstanden (venster van madVR schalen).
-3. Later: live pauzeren/terugspoelen, opnemen (rec-engine 'speler' gebruikt mpv's stream-record), ondertitels
-   (sub-add), HDR, installer/exe.
+## Nog te doen (volgorde voorgesteld aan de gebruiker, nog niet gestart)
+1. Live pauzeren en terugspoelen (tsrelay.Live kan de stream bufferen/naar schijf schrijven).
+2. Opnemen (rec-engine 'speler' gebruikt mpv's stream-record; kan ook vanuit tsrelay.Live).
+3. Zwarte balken automatisch weg, beeld-in-beeld, ondertitels als plaatje (PGS), DVB/teletekst, tekst in mp4.
+4. Installer/exe met eigen AppId en map (nooit die van ZoomTV overschrijven).
+- Idee voor de gewone ZoomTV: DNS-geheugen/doorgeefluik uit tsrelay.py overnemen; de trage DNS speelt daar vermoedelijk ook.
+  Eerst laten uitproberen of PrivadoVPN uitzetten helpt.
+- Superzoom-standaard bij Resetten (R) is 50%/8%; de gebruiker gebruikte 30%/5%.
 
 ## Werkafspraken
 - Alles in het Nederlands. De gebruiker wil zo min mogelijk zelf doen.
 - Bij aanpassingen aan gedeelde code: liever in zoomtv_ds.py/dsengine.py oplossen dan in zoomtv.py.
+- Eerst zelf testen (tests\\*.bat op de pc, vooraf vragen: er komt een venster naar voren), dan pas de gebruiker.
+- Geen extra start*.bat in de hoofdmap: dat maakte start.bat onvindbaar voor de gebruiker.
