@@ -204,7 +204,7 @@ def _close_pip(self):
 def _free_account(self):
     """Het grote beeld gaat spelen: gebruikt het tweede beeld hetzelfde account en mag er maar 1, dan stopt het tweede."""
     w = _second(self)
-    if w is not None and w.want and w.acc == self.s.get("account", 0) and self.max_connections() <= 1:
+    if w is not None and w.want and w.cur_acc == self.s.get("account", 0) and self.max_connections() <= 1:
         w.close()
         self.osd("Tweede beeld gestopt: dit account staat maar 1 zender tegelijk toe", 4000)
 
@@ -383,6 +383,9 @@ def _build_context_menu(self):
         tw.addAction(f"Heel scherm op {other[0].name()}", lambda: _open_second(self, True))
     tw.addAction("Klein venster op dit scherm", lambda: _open_second(self, False))
     if _second(self):
+        tw.addSeparator()
+        _second(self).fill_menu(tw)
+        tw.addSeparator()
         tw.addAction("Tweede beeld sluiten", self.close_pip)
     if getattr(self, "_ttx", None) is not None:
         m.addAction(Z.T.micon("list"), "Teletekst\tX", self._ttx.toggle)

@@ -231,3 +231,7 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - VobSub (dvd-ondertitels in mkv): `dvdspu.py`, zelfde route als PGS (spoor krijgt `idx` = de .idx-tekst met formaat en kleuren). Beeldpunten van 720x576/480
   zijn niet vierkant: `dvdspu.shape` rekent met 16:9 of 4:3. Vergeleken met ffmpeg: gelijk. Test: tests/test_vobsub.py.
 - Teletekst: knop "Zender" alleen als er pagina's van de zender zijn; na zappen naar een zender zonder teletekst na 6 s vanzelf NOS.
+- Tweede beeld (wens gebruiker 22:33: "meer controls en thema support"): `Bar` in tweedebeeld.py gebruikt de knoppen en stijl van `ControlBar`, dus altijd het
+  gekozen kleurthema. Erbij: pauze, 10 s terug/vooruit, tijdbalk met programma, LIVE, zoomstand (eigen, onthouden in s["tweede"]["zoom"]), audiospoor, logo,
+  vorige zender (Backspace). Pijltjes links/rechts = spoelen (was volume; volume = muiswiel of + en -). Zelfde bediening in het menu van het grote beeld.
+  `behind()` telt de gewone voorraad (tot 27 s bij deze provider) niet mee: `base` = achterstand bij het eerste pauzeren/spoelen.

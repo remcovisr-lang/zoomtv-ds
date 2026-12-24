@@ -111,6 +111,16 @@ def main():
         bad[0] += a != (big, small)
         log(f"{'GOED' if a == (big, small) else 'FOUT'} {name}: geluid groot {a[0]}, tweede {a[1]}")
 
+    def still(name, most):
+        d_ = abs(t.player.position() - mem["p"])
+        bad[0] += d_ > most
+        log(f"{'GOED' if d_ <= most else 'FOUT'} {name}: tweede beeld schoof {d_:.2f} s op")
+
+    def lag(name, lo, hi):
+        ok = lo < t.behind() < hi
+        bad[0] += not ok
+        log(f"{'GOED' if ok else 'FOUT'} {name}: tweede beeld {t.behind():.1f} s achter live, tijden {t.seek_range()}")
+
     def other():
         s = t._other()
         log("ander scherm: " + (s.name() if s else "GEEN"))
@@ -121,6 +131,10 @@ def main():
              (4000, other), (100, lambda: check("heel scherm op het andere scherm")),
              (2500, lambda: check("heel scherm, 4 s later")),
              (2500, lambda: t.zap(1)), (3500, lambda: check("2,5 s na zappen")), (100, lambda: check("6 s na zappen")),
+             (300, lambda: mem.update(p=t.player.position())), (3000, t.toggle_pause),
+             (100, lambda: still("gepauzeerd", 0.5)), (3000, t.toggle_pause), (100, lambda: check("na de pauze verder")),
+             (3500, lambda: t.jump(-10)), (100, lambda: check("10 s terug")), (100, lambda: lag("10 s terug", 5, 40)),
+             (3500, t.go_live), (100, lambda: check("naar live")), (100, lambda: lag("naar live", -1, 0.1)),
              (3000, lambda: t.show_on(w.screen(), False)), (4000, lambda: check("weer klein")), (100, lambda: check("weer klein, 4 s later")),
              (100, lambda: (mem.update(t=time.time()), t.close())), (1500, lambda: None),
              (100, lambda: log(f"{'GOED' if time.time() - mem['t'] < 3 and not t.isVisible() else 'FOUT'} sluiten in {time.time() - mem['t']:.1f} s, dicht: {not t.isVisible()}")),
