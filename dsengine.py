@@ -322,7 +322,7 @@ def find_bars(data, w, h, bpp, stride):
 class _Graph:
     """Eén geopende stream/film (leeft alleen in de speler-thread)."""
 
-    def __init__(self, url, owner, size, log, renderer="madvr", zoom=None):
+    def __init__(self, url, owner, size, log, renderer="madvr", zoom=None, ready=None):
         self.owner = owner
         self.zoom, self.shader_key, self.win = dict(zoom or ZOOM0), None, (1, 1)
         self.shaders = self.cmd = None
@@ -340,6 +340,8 @@ class _Graph:
         # aanmaken: zo hangt er tijdens het wachten nog geen kindvenster aan het venster van ZoomTV.
         src.QueryInterface(X["IFileSourceFilter"]).Load(url, None)
         self.open_s = time.time() - t0
+        if ready is not None:
+            ready()                                     # bv. wachten tot Windows klaar is met HDR aanzetten
         rend = None
         for key in [renderer] + [k for k in RENDERERS if k != renderer]:      # niet aanwezig? dan de volgende
             rend = self._make(*RENDERERS[key])
@@ -481,7 +483,26 @@ class _Graph:
             vt = ctypes.cast(ctypes.cast(obj, POINTER(c_void_p))[0], POINTER(c_void_p))
             fn = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, *types)(vt[i])
             return lambda *a: fn(ctypes.cast(obj, c_void_p), *a)
-        if self.evr is not None:
+        if self.renderer == "madvr":
+            # GetCurrentImage geeft bij madVR het venster; dit het filmbeeld zelf (50%, snelste instellingen).
+            un = self.rend.QueryInterface(X["IUnknown"])
+            fg, p = c_void_p(), c_void_p()
+            iid = X["GUID"]("{B0F34BA5-5EFD-4762-A07F-FF9046B4566C}")                 # IMadVRFrameGrabber
+            if method(un, 0, c_void_p, c_void_p)(byref(iid), byref(fg)) < 0 or not fg:
+                return None
+            try:
+                hr = method(fg, 3, *[DWORD] * 6, c_void_p, c_void_p)(50, 0xBC, 1, 1, 1, 0, byref(p), None)
+            finally:
+                method(fg, 2)()
+            if hr < 0 or not p:
+                raise RuntimeError(f"madVR gaf geen beeld (0x{hr & 0xFFFFFFFF:08X})")
+            head = ctypes.string_at(p, 40)
+            w, h, bpp = (int.from_bytes(head[i:j], "little", signed=True) for i, j in ((4, 8), (8, 12), (14, 16)))
+            data = ctypes.string_at(p.value + 40, ((w * bpp // 8 + 3) & ~3) * abs(h))
+            lf = ctypes.windll.kernel32.LocalFree
+            lf.argtypes, lf.restype = [c_void_p], c_void_p
+            lf(p)
+        elif self.evr is not None:
             bih, bits, n, ts = (ctypes.c_ubyte * 40)(40), c_void_p(), DWORD(), c_longlong()
             hr = method(self.evr, 12, c_void_p, c_void_p, c_void_p, c_void_p)(byref(bih), byref(bits), byref(n), byref(ts))
             if hr < 0 or not bits:
@@ -729,6 +750,7 @@ class _Engine:
         self._local = None
         self.rec, self.rec_path, self.rec_url, self._cur = None, "", None, (None,)     # opname: tsrelay.Writer, bestand, zender
         self._bars, self._bars_t, self._bars_n = [], 0.0, 0
+        self.hdr_on, self._hdr_ev, self._hdr_asked, self._hdr_at = False, threading.Event(), False, 0.0
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
 
     def set(self, **kw):
@@ -771,12 +793,38 @@ class _Engine:
             self.set(**{"ds-rec-from": round(r[1] - t, 1) if r else 0.0})
             self.log(f"DS: opname gestart, {r[1] - t if r else 0:.0f} s terug")
 
+    # ---- HDR van Windows alvast goed zetten, vóór het beeld er is
+    def hdr_hint(self, seq, kind):
+        """De kop van de film vertelt al of het HDR is: ZoomTV zet Windows om terwijl LAV nog aan het openen is."""
+        if kind == "sdr" and not self.hdr_on:
+            return
+        self._hdr_ev.clear()
+        self._hdr_asked = True
+        self.send({"hdr": [seq, kind]})
+
+    def hdr_done(self, on, changed):
+        """(leesthread) Windows staat goed."""
+        self.hdr_on = bool(on)
+        if changed:
+            self._hdr_at = time.time()
+        self._hdr_ev.set()
+
+    def _hdr_wait(self):
+        if self._hdr_asked:
+            self._hdr_asked = False
+            t = time.time()
+            self._hdr_ev.wait(4)
+            time.sleep(max(0.0, min(0.6, self._hdr_at + 0.6 - time.time())))      # monitor even laten omschakelen
+            self.log(f"DS: HDR van Windows vooraf goedgezet, extra wachten {time.time() - t:.1f} s")
+
     # ---- zwarte balken
     def _check_bars(self):
         """Zoomstand 'zwarte balken weghalen': geregeld kijken. Beeld groter (reclame) = meteen, kleiner = na 3 keer."""
         now = time.time()
         if self.zoom.get("mode") != BARS_MODE or self.state.get("pause") or now < self._bars_t or self.g is None:
             return
+        if self.g.evr is not None and any(self.zoom.get("bars") or ()):
+            return                                   # EVR toont dan alleen nog het uitgesneden stuk: niets meer te meten
         t = time.perf_counter()
         try:
             b = self.g.bars()
@@ -788,7 +836,7 @@ class _Engine:
                 self.set(**{"ds-bars": "fout"})
             return
         took = time.perf_counter() - t
-        self._bars_t = now + max(1.0 if len(self._bars) < 3 else 3.0, took * 30)
+        self._bars_t = now + (1.0 if len(self._bars) < 2 else max(3.0, took * 20))
         if b is None:
             return
         self._bars = (self._bars + [b])[-3:]
@@ -925,11 +973,16 @@ class _Engine:
             import dssubs
             subs = dssubs.MkvSubs(lambda tl: self.send({"subtracks": [seq, tl]}),
                                   lambda c: self.send({"cues": [seq, c]}), self.log)
+            subs.on_hdr = lambda kind: self.hdr_hint(seq, kind)
+            self._hdr_asked = False
             local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort, subs)
             try:
                 if local is None:
                     raise RuntimeError("overgeslagen" if self.abort() else "geen stream")
-                self.g = _Graph(local, self.owner, self.size, self.log, self.renderer, self.zoom)
+                lv = self.live()
+                if lv is not None and lv.index.kind != "hevc":
+                    self.hdr_hint(seq, "sdr")
+                self.g = _Graph(local, self.owner, self.size, self.log, self.renderer, self.zoom, self._hdr_wait)
             except Exception as e:
                 self.log(f"DS: openen mislukt: {e}")
                 self.relay.close()
@@ -1194,19 +1247,23 @@ def host_main(owner):
     def reader():
         for line in inp:
             try:
-                jobs.put(json.loads(line))
+                j = json.loads(line)
             except ValueError:
                 continue
+            if j and j[0] == "hdr-done":             # meteen: de speler kan hier op staan te wachten
+                eng.hdr_done(*j[1:3])
+                continue
+            jobs.put(j)
             user32.PostThreadMessageW(tid, WM_APP, 0, 0)
         jobs.put(["quit"])
         user32.PostThreadMessageW(tid, WM_APP, 0, 0)
+    eng = _Engine(owner, send, log)
     threading.Thread(target=reader, daemon=True).start()
     try:
         _com()
     except Exception:
         log("DS: DirectShow niet beschikbaar:\n" + traceback.format_exc())
     _undo_lav_setting()
-    eng = _Engine(owner, send, log)
     eng.abort = lambda: any(j and (j[0] in ("load", "quit") or j[:2] == ["cmd", "stop"]) for j in list(jobs.queue))
     user32.SetTimer(None, 0, 200, None)
     send({"ready": True})
@@ -1263,6 +1320,7 @@ class DSPlayer:
                        "hwdec-current": "LAV", "track-list": [], "vid": None, "aid": None, "sid": None,
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded = {}, False
+        self.on_hdr, self.hdr_on = None, False      # on_hdr("pq"/"hlg"/"sdr"): beeldtype al bekend tijdens het openen
         self.rec_ago = 0.0                          # opname: zoveel s vóór live beginnen (None = vanaf wat je ziet)
         self._lock = threading.Lock()
         self._wlock = threading.Lock()
@@ -1322,6 +1380,11 @@ class DSPlayer:
                     self._cache.update(d["state"])
                     if "time-pos" in d["state"]:
                         self._pos_t = time.time()
+            elif "hdr" in d:
+                if self.on_hdr is None or d["hdr"][0] != self._seq:
+                    self._send(["hdr-done", self.hdr_on, False])
+                else:
+                    self.on_hdr(d["hdr"][1])
             elif "subtracks" in d:
                 self.subs.add_tracks(*d["subtracks"])
             elif "cues" in d:
@@ -1438,7 +1501,7 @@ class DSPlayer:
         try:
             return fn()
         finally:
-            QTimer.singleShot(1500, lambda: self._send(["resume"]))
+            QTimer.singleShot(700, lambda: self._send(["resume"]))
 
     def set_renderer(self, key):
         self._renderer = key

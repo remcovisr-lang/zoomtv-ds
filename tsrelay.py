@@ -8,6 +8,7 @@ Films gaan er ook door: zelfde programmanaam (User-Agent) als ZoomTV, en nooit t
 abonnement staat er maar één toe). In het logboek komen nooit adressen (daar staan de inloggegevens in)."""
 import os
 import re
+import select
 import socket
 import threading
 import time
@@ -518,8 +519,55 @@ class Film:
         self.url, self.ua, self.log = url, ua, log
         self.lock = threading.Lock()
         self.cur, self.closed, self.n = None, False, 0
+        self.web = bool(re.match(r"https?://", url, re.I))
+        self.known, self.total, self.ctype = {}, 0, "video/x-matroska"    # begin van elk opgevraagd stuk, zie _again
+
+    KNOWN = 1 << 20
+
+    def _again(self, h, a):
+        """Dezelfde film nog een keer openen (HDR schakelen, andere beeldweergave): LAV vraagt dan weer precies
+        dezelfde stukjes. Die staan nog in het geheugen, dat scheelt 5-6 vragen aan de provider (2,5 s)."""
+        with self.lock:
+            if self.cur is not None:
+                _kill(self.cur)
+                self.cur = None
+            self.n += 1
+            me, d = self.n, bytes(self.known[a])
+        h.send_response(206)
+        for k, v in (("Content-Type", self.ctype), ("Content-Length", self.total - a), ("Accept-Ranges", "bytes"),
+                     ("Content-Range", f"bytes {a}-{self.total - 1}/{self.total}"), ("Connection", "close")):
+            h.send_header(k, str(v))
+        h.end_headers()
+        look = self.subs.reader(a) if self.subs else None
+        if look:
+            look.feed(d)
+        h.wfile.write(d)
+        end = time.time() + 0.3                      # meestal heeft LAV nu genoeg en sluit hij; dan niets opvragen
+        while time.time() < end:
+            if select.select([h.connection], [], [], 0.05)[0]:
+                return
+        with self.lock:
+            if self.closed or self.n != me:
+                return
+            r = _open(self.url, self.ua, f"bytes={a + len(d)}-", 30)
+            self.cur = r
+        try:
+            if r.status != 206:
+                return
+            while not self.closed:
+                d = r.read1(262144)
+                if not d:
+                    break
+                if look:
+                    look.feed(d)
+                h.wfile.write(d)
+        finally:
+            _kill(r)
 
     def serve(self, h):
+        m = re.fullmatch(r"bytes=(\d+)-", h.headers.get("Range") or "")
+        if m and int(m[1]) in self.known and self.total and not self.closed:
+            return self._again(h, int(m[1]))
         with self.lock:
             if self.cur is not None:
                 _kill(self.cur)
@@ -530,7 +578,7 @@ class Film:
             t0 = time.time()
             try:
                 rng = h.headers.get("Range")
-                r = _open(self.url, self.ua, rng, 30) if re.match(r"https?://", self.url, re.I) else _FileResp(self.url, rng)
+                r = _open(self.url, self.ua, rng, 30) if self.web else _FileResp(self.url, rng)
             except urllib.error.HTTPError as e:
                 self.log(f"DS: film: de provider antwoordt met fout {e.code}")
                 h.send_error(e.code)
@@ -552,6 +600,11 @@ class Film:
             h.end_headers()
             m = re.match(r"bytes=(\d+)", rng or "") if r.status == 206 else None
             look = self.subs.reader(int(m[1]) if m else 0) if self.subs else None
+            keep = None
+            t = re.fullmatch(r"bytes \d+-(\d+)/(\d+)", r.headers.get("Content-Range") or "")
+            if m and t and self.web and int(t[1]) == int(t[2]) - 1 and len(self.known) < 12:
+                self.total, self.ctype = int(t[2]), r.headers.get("Content-Type") or self.ctype
+                keep = bytearray()
             while not self.closed:
                 d = r.read1(262144)
                 if not d:
@@ -559,6 +612,11 @@ class Film:
                 if look:
                     look.feed(d)
                 h.wfile.write(d)
+                if keep is not None:
+                    keep += d
+                    self.known[int(m[1])] = keep
+                    if len(keep) >= self.KNOWN:
+                        keep = None
         finally:
             _kill(r)
 

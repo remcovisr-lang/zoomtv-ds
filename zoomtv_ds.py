@@ -33,7 +33,7 @@ _first_start()
 
 import zoomtv as Z                                  # noqa: E402
 import dsengine                                     # noqa: E402
-from PySide6.QtCore import QTimer                  # noqa: E402
+from PySide6.QtCore import QObject, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
 # In de programmamap (niet in %APPDATA%): zo kan Claude het via de gedeelde map lezen.
@@ -47,6 +47,10 @@ def ds_log(text):
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
     except OSError:
         pass
+
+
+class _HdrSignal(QObject):
+    kind = Signal(str)
 
 
 class _NoMpv:
@@ -65,6 +69,9 @@ def init_player(self):
     self.player.subs.auto_nl = lambda: bool(self.s.get("sub_auto_nl", True))
     import dssubs
     self._sub_layer = dssubs.make_layer(self)
+    self._hdr_signal = _HdrSignal()                 # van de leesthread naar het venster
+    self._hdr_signal.kind.connect(lambda k: _on_hdr(self, k))
+    self.player.on_hdr = self._hdr_signal.kind.emit
     self.player.warm(self.s.get("xt_server"))
     self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
     try:
@@ -268,7 +275,59 @@ def _switch_hdr(dev, on):
     """Windows-HDR omzetten: eerst madVR laten loslaten, want die schakelt het scherm zelf (via NVIDIA) naar HDR."""
     w = getattr(QApplication.instance(), "main_window", None)
     p = getattr(w, "player", None)
-    return p.switch_hdr(lambda: _set_hdr(dev, on)) if p else _set_hdr(dev, on)
+    if not p:
+        return _set_hdr(dev, on)
+    t = time.time()
+    early = getattr(w, "_hdr_early", False)             # tijdens het openen: er is nog geen beeld om los te laten
+    ok = _set_hdr(dev, on) if early else p.switch_hdr(lambda: _set_hdr(dev, on))
+    if ok:
+        p.hdr_on, w._hdr_changed = bool(on), True
+    if not early:
+        p._send(["hdr-done", p.hdr_on, False])
+    ds_log(f"HDR van Windows {'aan' if on else 'uit'}: {'gelukt' if ok else 'mislukt'} in {time.time() - t:.1f} s"
+           f"{' (vooraf)' if early else ''}")
+    return ok
+
+
+_orig_hdr_auto = M._win_hdr_auto
+
+
+def _win_hdr_auto(self, is_hdr):
+    """Als ZoomTV, maar vlotter terug naar gewoon beeld: 3 s i.p.v. 15 s, en na stoppen 5 s i.p.v. 60 s."""
+    if self.prop("ds-opening"):
+        return
+    since = self._sdr_since
+    if since is not None and not is_hdr:
+        playing = not self.video.idle and (self.current is not None or self.vod is not None)
+        if time.time() - since > (3 if playing else 5):
+            self._sdr_since = min(since, time.time() - (16 if playing else 61))
+    _orig_hdr_auto(self, is_hdr)
+
+
+def _on_hdr(self, kind):
+    """De speler weet tijdens het openen al of het HDR wordt: Windows nu omzetten, dan hoeft de film niet opnieuw open."""
+    self._hdr_changed = False
+    try:
+        if (self.s.get("hdr_mode") or "auto") != "uit" and (kind != "sdr" or self.player.hdr_on):
+            self._hdr_early = True
+            if kind == "sdr":
+                self._sdr_since = time.time() - 16
+            _orig_hdr_auto(self, kind != "sdr")
+    finally:
+        self._hdr_early = False
+        self.player._send(["hdr-done", self.player.hdr_on, self._hdr_changed])
+
+
+_orig_update_hdr = M.update_hdr
+
+
+def _update_hdr(self):
+    _orig_update_hdr(self)
+    if self.player and self._hdr_initial and self.video.idle:       # gestopt: HDR van Windows terug zoals het was
+        self._win_hdr_auto(False)
+
+
+M._win_hdr_auto, M.update_hdr = _win_hdr_auto, _update_hdr
 
 
 winhdr.set_hdr = _switch_hdr
@@ -323,7 +382,7 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(Z.T.STYLESHEET)
     app._titlebar = Z.TitleBarColor(app)
-    from PySide6.QtCore import QEvent, QObject, Qt
+    from PySide6.QtCore import QEvent, Qt
 
     class _MadvrKeys(QObject):
         """Ctrl+J (madVR-gegevens aan/uit) aan madVR geven; ZoomTV zelf gebruikt Ctrl+J niet."""

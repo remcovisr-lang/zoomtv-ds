@@ -126,14 +126,31 @@ def main():
              (2500, lambda: p.play(r2)),
              (100, lambda: check("opname 2 afspelen (begint bij live)", mem["live"] - 1 + (p.position() or 0), 2.6)),
              (100, lambda: w.resize(1290, 540))]
+    if "balken" in sys.argv:
+        steps = steps[-1:]
     for r in ("madvr", "mpcvr", "evr"):
         steps += [(1200, lambda r=r: balk(r)), (6000, lambda: None),
                   (2500, lambda r=r: bars(f"{r} balken weg", False, True)),
                   (8000, lambda r=r: bars(f"{r} nog steeds (niet heen en weer)", False, True)),
-                  (100, lambda r=r: bars(f"{r} beeld werd groter: niets afgesneden", False, False))]
-    steps += [(5000, lambda: (p.set_renderer("madvr"), p.play(os.path.join(HERE, "tests", "hdr10.mp4")))),
-              (100, lambda: log(f"HDR10: balken {p.cached('ds-bars')[1]}")),
-              (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
+                  (100, lambda r=r: r == "evr" or bars(f"{r} beeld werd groter: niets afgesneden", False, False))]
+    def on_hdr(kind):                                            # doet alsof Windows 1,5 s nodig heeft voor HDR
+        mem.update(hint=(kind, round(time.time() - mem["t"], 2)))
+        threading.Timer(1.5, lambda: p._send(["hdr-done", True, True])).start()
+
+    def hdr_open():
+        p.on_hdr = on_hdr
+        p.set_renderer("madvr")
+        mem.update(t=time.time(), hint=None)
+        p.play(os.path.join(HERE, "tests", "hdr10.mkv"))
+
+    def hdr_check():
+        g, ok = (p.cached("video-params")[1] or {}).get("gamma"), mem["hint"] and mem["hint"][0] == "pq"
+        ok = ok and g == "pq" and (p.position() or 0) > 0.5 and p.cached("ds-bars")[1] != "fout"
+        bad[0] += not ok
+        log(f"{'GOED' if ok else 'FOUT'} HDR vooraf bekend: {mem['hint']}, beeldtype {g}, positie {p.position()}, "
+            f"balken {p.cached('ds-bars')[1]}")
+
+    steps += [(6500, hdr_open), (100, hdr_check), (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
 
     def nxt(i=0):
         if i >= len(steps):

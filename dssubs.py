@@ -81,6 +81,7 @@ class MkvSubs:
 
     def __init__(self, on_tracks, on_cues, log):
         self.on_tracks, self.on_cues, self.log = on_tracks, on_cues, log
+        self.on_hdr = None
         self.is_mkv, self.scale, self.tracks, self.seen, self.told = None, 1000000, {}, set(), False
 
     def reader(self, start):
@@ -97,6 +98,11 @@ class MkvSubs:
             f = {}
             for k, v in _kids(e):
                 f.setdefault(k, v)
+            if _uint(f.get(0x83, b"")) == 1 and self.on_hdr:            # beeldspoor: HDR? (Colour > TransferCharacteristics)
+                tr = _uint(dict(_kids(dict(_kids(f.get(0xE0, b""))).get(0x55B0, b""))).get(0x55BA, b"\0"))
+                avc = f.get(0x86, b"").startswith(b"V_MPEG4/ISO/AVC")
+                if tr or avc:                         # anders onbekend: pas te zien als het beeld loopt
+                    self.on_hdr("pq" if tr == 16 else "hlg" if tr == 18 else "sdr")
             if _uint(f.get(0x83, b"")) != 0x11:
                 continue
             codec = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")

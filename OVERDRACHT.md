@@ -102,7 +102,7 @@ ondertitels (mkv-tekst, losse bestanden, OpenSubtitles).
 - Eerst zelf testen (tests\\*.bat op de pc, vooraf vragen: er komt een venster naar voren), dan pas de gebruiker.
 - Geen extra start*.bat in de hoofdmap: dat maakte start.bat onvindbaar voor de gebruiker.
 
-## Opnemen en zwarte balken (24-12-2026, 17:00; op Linux getest, op de pc nog niet: tests\opnametest.bat)
+## Opnemen en zwarte balken (24-12-2026, 17:00; opnemen op de pc getest 16:52: goed; tests\opnametest.bat, tests\balkentest.bat)
 - Opnemen: `tsrelay.Writer` schrijft uit de live-buffer naar het .ts-bestand (geen extra verbinding), met PAT/PMT + compleet
   beeld vooraan. `DSPlayer.record(path, ago)`: ago None = vanaf het beeld dat je ziet (toets O), 0 = vanaf live (geplande
   opname), anders zoveel s terug (lopend programma: begin zit erbij zolang het in de buffer zit).
@@ -110,6 +110,14 @@ ondertitels (mkv-tekst, losse bestanden, OpenSubtitles).
   Andere zender gestart = opname stopt met melding (`ds-rec-error`, gelezen in `_scheduler_tick`).
 - Zappen/afsluiten: de Writer maakt eerst af wat al binnen was; daarna pas gaat de buffer weg.
 - Achtergrondopnames (HttpRecorder) zijn ongewijzigd uit ZoomTV.
-- Zwarte balken (zoomstand 5): `_Engine._check_bars` vraagt elke 3 s het beeld op (IBasicVideo::GetCurrentImage, EVR:
-  IMFVideoDisplayControl), `find_bars` zoekt de randen, `zoom_rect` maakt het beeld zonder balken passend.
+- Zwarte balken (zoomstand 5): `_Engine._check_bars` vraagt elke 3 s het beeld op (madVR: IMadVRFrameGrabber 50%, want
+  GetCurrentImage geeft daar het venster; MPCVR: IBasicVideo::GetCurrentImage; EVR: IMFVideoDisplayControl, na uitsnijden niet meer meten), `find_bars` zoekt de randen, `zoom_rect` maakt het beeld zonder balken passend.
   Groter beeld (reclame) = meteen terug, balken = pas na 3 keer hetzelfde.
+
+## HDR van Windows sneller (24-12-2026, 17:00)
+Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw openen = ca. 11 s. Nu:
+- `dssubs.parse_tracks` leest de HDR-soort uit de kop van de mkv -> host stuurt {"hdr": [seq, soort]} -> `zoomtv_ds._on_hdr` zet
+  Windows om terwijl LAV nog opent -> "hdr-done" -> `_Engine._hdr_wait` (max 4 s) -> pas dan madVR maken. Live h264 = zeker SDR.
+- Beeldtype niet in de kop (mp4, live hevc): oude weg (suspend/resume), maar resume na 0,7 s en `tsrelay.Film._again` geeft de
+  al opgehaalde stukjes uit het geheugen (geen 5-6 vragen van 0,4 s).
+- Terug naar gewoon beeld: na 3 s (was 15), na stoppen 5 s (was 60; ZoomTV zelf doet het na stoppen eigenlijk nooit).
