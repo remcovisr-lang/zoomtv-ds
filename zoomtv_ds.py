@@ -140,6 +140,20 @@ def _set_zoom(self, mode, *a, **k):
         self.osd("Superzoom werkt met madVR en MPC Video Renderer, niet met EVR", 4000)
 
 
+def _reset_manual(self):
+    """Zoom resetten (R): handmatige zoom en verschuiving weg, en bij Superzoom ook sterkte en bijsnijden standaard."""
+    for k in ("video-zoom", "video-pan-x", "video-pan-y"):
+        self.player[k] = 0.0
+    if self.zoom_mode == 1:
+        for k in ("superzoom_strength", "superzoom_crop"):
+            self.s[k] = config.DEFAULTS[k]
+        self.update_superzoom()
+        self.osd(f"Zoom gereset (Superzoom {self.s['superzoom_strength']}%, bijsnijden {self.s['superzoom_crop']}%)")
+    else:
+        self.osd("Zoom gereset")
+
+
+M.reset_manual = _reset_manual
 M.update_superzoom = _update_superzoom
 M.set_zoom = _set_zoom
 M.start_autocrop = lambda self, gen: self.osd("Zwarte balken weghalen zit (nog) niet in ZoomTV DS", 3000)

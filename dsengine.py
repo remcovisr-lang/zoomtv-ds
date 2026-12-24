@@ -966,8 +966,10 @@ def host_main(owner):
                 batch.append(jobs.get_nowait())
             # bij snel zappen: alleen de laatste zender echt openen
             loads = [i for i, j in enumerate(batch) if j and j[0] == "load"]
+            # schuif van Superzoom of venster verslepen: alleen de laatste stand telt (elke stand = shader vertalen)
+            last = {j[0]: i for i, j in enumerate(batch) if j and j[0] in ("zoom", "place")}
             for i, job in enumerate(batch):
-                if not job:
+                if not job or i != last.get(job[0], i):
                     continue
                 if job[0] == "quit":
                     eng.close()
