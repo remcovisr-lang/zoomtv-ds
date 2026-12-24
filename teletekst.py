@@ -15,14 +15,18 @@ from html.parser import HTMLParser
 import ttx
 import ui_theme as T
 from osd import OsdWindow
-from PySide6.QtCore import QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit
 
 COLS = [QColor(c) for c in ("#000000", "#ff3b3b", "#2fe04a", "#ffe93b", "#3b5bff", "#ff4bff", "#3be8ff", "#ffffff")]
 NAMES = {"black": 0, "red": 1, "green": 2, "yellow": 3, "blue": 4, "magenta": 5, "cyan": 6, "white": 7}
 FAST = (1, 2, 3, 6)                                  # rood, groen, geel, blauw(groen)
 NOS = "https://teletekst-data.nos.nl/json/"
 KEY = re.compile(r"[1-8]\d\d(?:[-_]\d{1,2})?")
+KEYS = {Qt.Key_Escape: "ESC", Qt.Key_Up: "UP", Qt.Key_Down: "DOWN", Qt.Key_Left: "LEFT", Qt.Key_Right: "RIGHT",
+        Qt.Key_Backspace: "BS", Qt.Key_Return: "ENTER", Qt.Key_Enter: "ENTER",
+        **{getattr(Qt, f"Key_{n}"): str(n) for n in range(10)}}
 EMPTY = (" ", 7, 0, 0)
 
 
@@ -148,11 +152,37 @@ class Reader(OsdWindow):
             return self.main.osd("Teletekst werkt over het beeld: kies eerst een zender", 3000)
         self.set_source("zender" if self.pages.nums() else "nos")
         self.pop(0)
+        self.clear_view()
+        self.main.activateWindow()                   # toetsen horen nu bij ZoomTV, niet bij het programma ernaast
         self.tick_t.start()
+        QApplication.instance().installEventFilter(self)
 
     def close_reader(self):
         self.tick_t.stop()
+        QApplication.instance().removeEventFilter(self)
         self.fade_out()
+
+    def clear_view(self):
+        """Balk, bovenmenu, zenderlijst, mini-gids en zenderbalk weg zolang teletekst open is."""
+        m = self.main
+        for w, fn in ((m.ctl, m.ctl.hide_bar), (m.topnav, m.topnav.fade_out), (m.overlay, m.overlay.slide_out),
+                      (m.mini, m.mini.fade_out), (m.banner, m.banner.hide)):
+            if w.isVisible() and not getattr(w, "_hiding", False):
+                fn()
+
+    def eventFilter(self, obj, e):
+        """Toetsen eerst naar teletekst, ook in het kleine beeld, waar anders de zenderlijst de pijltjes en cijfers krijgt."""
+        if e.type() not in (QEvent.KeyPress, QEvent.ShortcutOverride) or not self.active():
+            return False
+        name = KEYS.get(e.key())
+        if name is None or e.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier) \
+                or QApplication.activeWindow() is not self.main or QApplication.activePopupWidget() is not None \
+                or isinstance(QApplication.focusWidget(), (QLineEdit, QComboBox)):
+            return False
+        e.accept()
+        if e.type() == QEvent.KeyPress:
+            self.key(name)
+        return True
 
     def set_source(self, src):
         if src != self.src:
@@ -236,11 +266,12 @@ class Reader(OsdWindow):
     def tick(self):
         if not self.active():
             return
-        if not self.can_show() or not getattr(self.main, "player_mode", True):
+        if not self.can_show():
             return self.close_reader()
         g = self.geometry()
         self.place()
-        if g != self.geometry():
+        if g != self.geometry():                     # ook na wisselen tussen klein en volledig beeld: boven de muislaag
+            self.raise_()
             self.update()
         if self.src == "zender" and self.ver != self.pages.ver:
             self.load()
@@ -288,9 +319,12 @@ class Reader(OsdWindow):
                 self.update()
             return True
         fn = {"ESC": self.close_reader, "UP": lambda: self.step(1), "DOWN": lambda: self.step(-1), "RIGHT": lambda: self.substep(1),
-              "LEFT": lambda: self.substep(-1), "BS": self.go_back, "ENTER": lambda: None}.get(name)
+              "LEFT": lambda: self.substep(-1), "BS": self.go_back, "ENTER": lambda: None,
+              "MBTN_LEFT": lambda: None}.get(name)
         if fn:
             fn()
+        elif name in ("l", "e", "g", "p"):           # zenderlijst, mini-gids, gids, opnames: dan maakt teletekst plaats
+            self.close_reader()
         return fn is not None
 
     # ---------------------------------------------------------------- tekenen

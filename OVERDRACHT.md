@@ -216,3 +216,10 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Bijwerken: speler stopt nu in een eigen thread (hing 24-12 19:52 in `updater._on_downloaded`).
 - Op de pc nagemeten 21:59 (hapertest: provider levert in stoten van 1 s, één hik van 4 s): oud gedrag daarna 10x haperen in 10 s bij 1,4 s
   voorraad, met bijvullen 0x (één onderbreking van 5,3 s). 1.2.1 uitgegeven 24-12, 22:05. Nog niet bevestigd door de gebruiker.
+
+## 1.2.2 (24-12-2026, 22:20)
+- Gebruiker bevestigt: teletekst werkt. Gemeld: in het kleine beeld verdween teletekst meteen (de lezer sloot buiten volledig beeld), en in volledig
+  beeld zaten balk en bovenmenu in de weg. Nu blijft de lezer ook klein open (`Reader.eventFilter` haalt de toetsen vóór de zenderlijst weg) en komen
+  balk, bovenmenu, zenderlijst, mini-gids en zenderbalk niet in beeld zolang teletekst open is (`_quiet`, `_check_edge` in zoomtv_ds.py).
+- Toetsen kwamen in een ander programma terecht na werken met de muis daarin: klikken op een laagje maakte ZoomTV niet actief
+  (WindowDoesNotAcceptFocus). `KeyboardBack` lost dat op; de eerste klik op het beeld is dan alleen 'terug', geen pauze.

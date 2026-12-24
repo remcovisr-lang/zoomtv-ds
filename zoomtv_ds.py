@@ -46,7 +46,7 @@ _first_start()
 import zoomtv as Z                                  # noqa: E402
 import dsengine                                     # noqa: E402
 import tsrelay                                      # noqa: E402,F401  (snelle adressen, ook voor lijsten en gids)
-from PySide6.QtCore import QObject, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -418,6 +418,41 @@ def _handle_key(self, k):
 
 
 M.handle_key = _handle_key
+
+
+def _ttx_open(main):
+    r = getattr(main, "_ttx", None)
+    return r is not None and r.active()
+
+
+def _quiet(cls, name):
+    """Dit onderdeel komt niet vanzelf in beeld zolang teletekst open is."""
+    orig = getattr(cls, name)
+
+    def run(self, *a, **k):
+        return None if _ttx_open(self.main) else orig(self, *a, **k)
+    setattr(cls, name, run)
+
+
+for _cls, _name in ((Z.ControlBar, "show_bar"), (Z.TopNav, "pop"), (Z.ChannelBanner, "pop"), (Z.MiniGuide, "pop"), (Z.ChannelOverlay, "slide_in")):
+    _quiet(_cls, _name)
+_orig_check_edge = M.check_edge
+
+
+def _check_edge(self):
+    """Muis bij teletekst: alleen de muisaanwijzer tonen en weer verbergen, geen balk of menu's laten openschuiven."""
+    if not _ttx_open(self):
+        return _orig_check_edge(self)
+    self._ttx.clear_view()
+    if self.player_mode:
+        pos, now = Z.QCursor.pos(), time.time()
+        if pos != self._last_pos:
+            self._last_pos, self._last_move = pos, now
+        self.set_cursor_hidden(now - self._last_move > 3)
+    return None
+
+
+M.check_edge = _check_edge
 import extras                                       # noqa: E402
 _k = next((k for k in extras.KEYS if any("ndertitel" in what for _t, what in k[2])), extras.KEYS[-1])
 _k[2].append(("X", "Teletekst (cijfers = pagina, pijltjes = bladeren)"))
@@ -636,6 +671,25 @@ def _also_log_errors():
     sys.excepthook, threading.excepthook = hook, thook
 
 
+class KeyboardBack(QObject):
+    """De laagjes over het beeld (muislaag, balk, teletekst) nemen zelf nooit de toetsen aan (WS_EX_NOACTIVATE). Klikte je erop
+    terwijl een ander programma actief was, dan bleef dat de toetsen krijgen (24-12: 'x' kwam in de chat). Daarom maakt een klik
+    op zo'n laagje het hoofdvenster actief."""
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.MouseButtonPress and obj.isWidgetType():
+            w = obj.window()
+            if w.windowFlags() & Qt.WindowDoesNotAcceptFocus and QApplication.activeWindow() is None:
+                top = w.parentWidget()
+                while top is not None and top.windowFlags() & Qt.WindowDoesNotAcceptFocus:
+                    top = top.parentWidget()
+                if top is not None:
+                    top.window().activateWindow()
+                    # terug uit een ander programma: de eerste klik op het beeld is alleen 'hier ben ik weer', geen pauze
+                    return isinstance(w, Z.ClickCatcher) and e.button() == Qt.LeftButton
+        return False
+
+
 def _dark_palette(app):
     """Donkere basiskleuren voor alles wat zelf geen stijl heeft: met een licht Windows-thema werd zoiets wit."""
     from PySide6.QtGui import QColor, QPalette
@@ -681,7 +735,6 @@ def main():
     _dark_palette(app)
     app.setStyleSheet(Z.T.STYLESHEET)
     app._titlebar = Z.TitleBarColor(app)
-    from PySide6.QtCore import QEvent
 
     class _MadvrKeys(QObject):
         """Ctrl+J (madVR-gegevens aan/uit) aan madVR geven; ZoomTV zelf gebruikt Ctrl+J niet."""
@@ -700,6 +753,8 @@ def main():
             return False
     app._madvr_keys = _MadvrKeys()
     app.installEventFilter(app._madvr_keys)
+    app._keyboard_back = KeyboardBack()
+    app.installEventFilter(app._keyboard_back)
     w = Z.MainWindow(_NoMpv())
     app.main_window = w
     w.restore_geometry()
