@@ -186,3 +186,6 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Trage DNS: adressen waarvan het opzoeken > 1 s duurde staan in `%APPDATA%\\ZoomTV DS\\cache\\adressen.json` (14 dagen, ververst op de achtergrond).
   tsrelay.py mag geen config.py importeren (die laadt Qt, zit niet in het speler-programma).
 - Test: tests\\tweedetest.bat.
+- Getest op de pc 19:28 en 19:30: twee madVR-spelers tegelijk op beide schermen goed (geluid wisselen, zappen, groot/klein, sluiten 1,6 s). De
+  'FOUT groot' in die logs kwam door de nep-provider van de test (begon opnieuw bij een tweede kijker); hersteld, bewezen met een losse proef.
+- Sluiten: altijd eerst het speler-proces, dan pas het venster (anders 20 s vast: venster en madVR wachten op elkaar).

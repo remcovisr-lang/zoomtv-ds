@@ -15,7 +15,6 @@ from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
 
 F = open(os.path.join(HERE, "tweedetest.log"), "w", encoding="utf-8", buffering=1)
 DATA = open(os.path.join(HERE, "tests", "klok.ts"), "rb").read()
-T0 = []
 
 
 def log(t):
@@ -29,11 +28,10 @@ class S(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        T0.append(time.time())
-        n = 0
+        n, t0 = 0, time.time()                                  # per kijker, anders begint de eerste opnieuw als de tweede komt
         try:
             while n < len(DATA):                                 # 10 s vooruit, daarna op normale snelheid
-                m = min(len(DATA), int((time.time() - T0[-1] + 10) * len(DATA) / 90) // 188 * 188)
+                m = min(len(DATA), int((time.time() - t0 + 10) * len(DATA) / 90) // 188 * 188)
                 self.wfile.write(DATA[n:m])
                 n = m
                 time.sleep(0.05)
