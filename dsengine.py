@@ -577,7 +577,7 @@ def host_main(owner):
     user32.SetTimer(None, 0, 200, None)
     send({"ready": True})
     while user32.GetMessageW(byref(msg), None, 0, 0) > 0:
-        if msg.hwnd is None and msg.message == WM_APP:
+        if not msg.hWnd and msg.message == WM_APP:
             batch = []
             while not jobs.empty():
                 batch.append(jobs.get_nowait())
@@ -595,7 +595,7 @@ def host_main(owner):
                     eng.do(job)
                 except Exception as e:
                     log(f"DS: {job[0]} mislukt: {e}\n{traceback.format_exc()}")
-        elif msg.hwnd is None and msg.message == WM_TIMER:
+        elif not msg.hWnd and msg.message == WM_TIMER:
             try:
                 eng.poll()
             except Exception:
