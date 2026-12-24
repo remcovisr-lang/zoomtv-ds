@@ -100,6 +100,19 @@ for _name in ("update_vsr", "_flip_tick", "_apply_shaders", "update_hdr", "_perf
               "_restore_hz", "_kick_video", "win_hdr_restore"):
     if hasattr(M, _name):
         setattr(M, _name, _nothing)
+_orig_vod_watchdog = M._vod_watchdog
+
+
+def _vod_watchdog(self, v, pos, idle):
+    """Zolang DirectShow een film nog aan het openen is (LAV opent sommige films pas na 10-25 s), niet als
+    'komt niet op gang' tellen - anders begon ZoomTV steeds opnieuw."""
+    if self.prop("ds-opening"):
+        v["moved"] = v["started"] = time.time()
+        return False
+    return _orig_vod_watchdog(self, v, pos, idle)
+
+
+M._vod_watchdog = _vod_watchdog
 M.vsr_state = lambda self: 0.0
 M.hdr_info = lambda self: ""
 M._present_plan = lambda self: (1, None)
@@ -151,6 +164,19 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(Z.T.STYLESHEET)
     app._titlebar = Z.TitleBarColor(app)
+    from PySide6.QtCore import QEvent, QObject, Qt
+
+    class _MadvrKeys(QObject):
+        """Ctrl+J (madVR-gegevens aan/uit) doorgeven aan madVR; ZoomTV zelf gebruikt Ctrl+J niet."""
+        def eventFilter(self, obj, e):
+            if e.type() == QEvent.KeyPress and e.key() == Qt.Key_J and e.modifiers() & Qt.ControlModifier:
+                mw = getattr(app, "main_window", None)
+                if mw is not None and getattr(mw, "player", None) is not None:
+                    mw.player.madvr_key(0x4A, True)
+                    return True
+            return False
+    app._madvr_keys = _MadvrKeys()
+    app.installEventFilter(app._madvr_keys)
     w = Z.MainWindow(_NoMpv())
     app.main_window = w
     w.restore_geometry()

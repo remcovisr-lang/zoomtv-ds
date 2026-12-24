@@ -341,9 +341,13 @@ class _Engine:
         kind = job[0]
         if kind == "load":
             self.close()
-            self.flush()
             if job[1]:
+                # Tijdens het openen (kan bij films 10-25 s duren) NIET als 'gestopt' melden: anders denkt ZoomTV
+                # dat het mislukt is en begint het opnieuw - en dat steeds weer (fouten.log 24-12: 'komt niet op gang').
+                self.set(**{"idle-active": False, "core-idle": True, "ds-opening": True})
+                self.flush()
                 self.open(job[1])
+                self.set(**{"ds-opening": False})
         elif kind == "place":
             self.size = tuple(job[1:5])
             if self.g is not None:
@@ -353,7 +357,50 @@ class _Engine:
             self.apply(job[1], job[2])
         elif kind == "cmd":
             self.cmd(job[1:])
+        elif kind == "madvr-key":
+            self.madvr_key(int(job[1]), bool(job[2]) if len(job) > 2 else False)
         self.flush()
+
+    def madvr_key(self, vk, ctrl):
+        """Toets naar het madVR-venster sturen (bv. Ctrl+J = madVR-gegevens aan/uit). Voor Ctrl+J zetten we ook
+        madVR's eigen registerwaarde om, zodat de keuze ook bij de volgende zender (nieuwe madVR) blijft."""
+        user32 = ctypes.windll.user32
+        if vk == 0x4A and ctrl:
+            try:
+                import winreg
+                k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\madshi\madVR")
+                try:
+                    cur = winreg.QueryValueEx(k, "ShowOsd")[0]
+                except OSError:
+                    cur = 0
+                winreg.SetValueEx(k, "ShowOsd", 0, winreg.REG_DWORD, 0 if cur else 1)
+                winreg.CloseKey(k)
+                self.log(f"DS: madVR-gegevens {'uit' if cur else 'aan'}")
+            except Exception as e:
+                self.log(f"DS: madVR-register niet aangepast ({e})")
+        mine = []
+        pid = os.getpid()
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def cb(h, _):
+            p = DWORD()
+            user32.GetWindowThreadProcessId(ctypes.c_void_p(h), byref(p))
+            if p.value == pid:
+                mine.append(h)
+            return True
+        user32.EnumChildWindows(ctypes.c_void_p(self.owner), WNDENUMPROC(cb), None)
+        for h in mine:
+            user32.PostMessageW(ctypes.c_void_p(h), 0x0100, vk, 0)      # WM_KEYDOWN
+            user32.PostMessageW(ctypes.c_void_p(h), 0x0101, vk, 0)      # WM_KEYUP
+        if self.g is not None and vk == 0x4A and ctrl:
+            url = self.g.url
+            pos = self.state.get("time-pos") if self.g.seekable else None
+            self.close()                         # nieuwe madVR leest de keuze meteen in
+            self.set(**{"idle-active": False, "core-idle": True})
+            self.flush()
+            self.open(url)
+            if pos:
+                self.cmd(("seek", str(pos), "absolute"))
 
     def open(self, url):
         self.set(**{"idle-active": False, "core-idle": True, "eof-reached": False})
@@ -730,9 +777,12 @@ class DSPlayer:
         except Exception:
             p.kill()
 
+    def madvr_key(self, vk, ctrl=False):
+        self._send(["madvr-key", int(vk), bool(ctrl)])
+
     def play(self, url):
         with self._lock:
-            self._cache.update({"time-pos": None, "duration": None, "idle-active": False, "eof-reached": False,
+            self._cache.update({"ds-opening": True, "time-pos": None, "duration": None, "idle-active": False, "eof-reached": False,
                                 "core-idle": True, "track-list": [], "video-params": None, "audio-params": None})
         self._send(["load", url])
 
