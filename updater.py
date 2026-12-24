@@ -141,6 +141,9 @@ class Updater(QObject):
     def _download(self, info, ver):
         if not self.main.confirm_switch(None, "bijwerken (ZoomTV DS sluit daarna af)"):
             return
+        pt = getattr(self.main, "_partner", None)
+        if pt is not None and not pt.may_close():
+            return
         self._cancel = False
         dlg = QProgressDialog(f"ZoomTV DS {ver} downloaden…", "Annuleren", 0, max(1, info.get("size") or 1), self.main)
         dlg.setWindowTitle("Bijwerken")
@@ -204,6 +207,10 @@ class Updater(QObject):
         import subprocess
         # eerst het speler-programma stoppen, anders is dat bestand nog in gebruik. In een eigen thread, met lopend venster:
         # madVR ruimt zijn venster op en wacht daarbij op het onze (hing 24-12 19:52 bij het bijwerken).
+        pt = getattr(self.main, "_partner", None)
+        if pt is not None:                           # de ZoomTV op het tweede scherm eerst dicht
+            pt.close(wait=8)
+            pt.other = {}
         t = threading.Thread(target=self.main.player.terminate, daemon=True, name="speler-stop")
         t.start()
         while t.is_alive():

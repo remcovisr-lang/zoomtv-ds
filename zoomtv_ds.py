@@ -15,7 +15,7 @@ import time
 if os.environ.get("ZOOMTVDS_BUILDCHECK"):
     try:
         from PySide6 import QtCore, QtGui, QtNetwork, QtWidgets  # noqa: F401
-        import dsengine, dsosd, dssubs, hevcinfo, teletekst, zoomtv  # noqa: E401,F401
+        import dsengine, dsosd, dssubs, hevcinfo, scherm2, teletekst, zoomtv  # noqa: E401,F401
         os._exit(0)
     except BaseException:
         import traceback
@@ -28,7 +28,7 @@ import config          # in deze kopie: APP_NAME = "ZoomTV DS"
 
 def _first_start():
     """Eerste keer: account, favorieten, lijsten en de opgeslagen zenders/gids van ZoomTV overnemen."""
-    old = os.path.join(os.path.dirname(config.SETTINGS_DIR), "ZoomTV")
+    old = os.path.join(os.path.dirname(config.MAIN_DIR), "ZoomTV")
     if os.path.exists(config.SETTINGS_FILE) or not os.path.exists(os.path.join(old, "settings.json")):
         return
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
@@ -45,13 +45,15 @@ _first_start()
 
 import zoomtv as Z                                  # noqa: E402
 import dsengine                                     # noqa: E402
+import scherm2                                      # noqa: E402
 import tsrelay                                      # noqa: E402,F401  (snelle adressen, ook voor lijsten en gids)
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
 FROZEN = bool(getattr(sys, "frozen", False))
 # Met start.bat in de programmamap (zo kan Claude het via de gedeelde map lezen), geïnstalleerd in %APPDATA%\\ZoomTV DS.
-DS_LOG = os.path.join(config.SETTINGS_DIR if FROZEN else os.path.dirname(os.path.abspath(__file__)), "directshow.log")
+DS_LOG = os.path.join(config.SETTINGS_DIR if FROZEN else os.path.dirname(os.path.abspath(__file__)),
+                      "directshow2.log" if scherm2.SECOND and not FROZEN else "directshow.log")
 Z.APP_NAME, Z.APP_VERSION, Z.MainWindow.APP_VERSION = config.APP_NAME, config.DS_VERSION, config.DS_VERSION
 
 
@@ -80,7 +82,7 @@ class _NoMpv:
 
 def init_player(self):
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
-    ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart{' (geïnstalleerd)' if FROZEN else ''} =====")
+    ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart{' (geïnstalleerd)' if FROZEN else ''}{' op scherm 2' if scherm2.SECOND else ''} =====")
     self.player = dsengine.DSPlayer(self.video, ds_log, self.s.get("ds_renderer") or "madvr")
     self.player.subs.auto_nl = lambda: bool(self.s.get("sub_auto_nl", True))
     import dssubs
@@ -106,6 +108,10 @@ def init_player(self):
         self.windowHandle().screenChanged.connect(lambda *_: QTimer.singleShot(800, self._zoom_for_screen))
     except Exception:
         pass
+    self._partner = scherm2.Partner(self, ds_log)
+    if scherm2.SECOND:                               # begint stil: het grote scherm heeft het geluid
+        self.player["mute"] = True
+        self._tell_quiet = True
     self.poll_timer.start()
     self.epg_timer.start()
     self.rec_timer = QTimer(self)
@@ -120,7 +126,9 @@ def init_player(self):
     self.update_account_button()
     self.load_playlist()
     try:
-        self.init_tray()
+        self.tray = None
+        if not scherm2.SECOND:
+            self.init_tray()
     except Exception:
         self.tray = None
     self.remote = None
@@ -128,7 +136,8 @@ def init_player(self):
     try:                                   # eigen updater.py: kijkt naar latest-ds.json, nooit naar het gewone ZoomTV
         from updater import Updater
         self.updater = Updater(self, config.DS_VERSION, FROZEN)
-        QTimer.singleShot(45000, lambda: self.updater and self.updater.check())
+        if not scherm2.SECOND:
+            QTimer.singleShot(45000, lambda: self.updater and self.updater.check())
     except Exception:
         self.updater = None
 
@@ -192,6 +201,8 @@ def _open_second(self, big=None, chan=None):
 
 
 def _open_pip(self, i):
+    if scherm2.SECOND:
+        return self.osd("Het kleine venster zit alleen in de ZoomTV op je hoofdscherm", 4000)
     _open_second(self, None, self.channels[i])
 
 
@@ -377,11 +388,21 @@ def _build_context_menu(self):
     """Het gewone ZoomTV-menu, met onderaan de keuze madVR / MPC Video Renderer / EVR."""
     from PySide6.QtGui import QActionGroup
     m = _orig_menu(self)
-    tw = m.addMenu(Z.T.micon("tv"), "Tweede beeld")
+    pt = getattr(self, "_partner", None)
     other = [s for s in QApplication.screens() if s is not self.screen()]
-    if other:
-        tw.addAction(f"Heel scherm op {other[0].name()}", lambda: _open_second(self, True))
-    tw.addAction("Klein venster op dit scherm", lambda: _open_second(self, False))
+    if scherm2.SECOND:
+        m.addAction(Z.T.micon("close"), "Dit scherm sluiten", self.close)
+    elif pt is not None and pt.running():
+        ts = m.addMenu(Z.T.micon("guide2"), "Tweede scherm")
+        if self.current is not None and self.vod is None and pt.link:
+            name = self.channels[self.current].name
+            ts.addAction(f"{name} daar ook aanzetten", lambda: pt.link and pt.link.send(speel=name))
+        ts.addAction("Naar voren halen", lambda: pt.open(None))
+        ts.addAction("Sluiten", lambda: pt.may_close() and pt.close())
+    elif pt is not None and other:
+        m.addAction(Z.T.micon("guide2"), f"ZoomTV ook op {other[0].name()}", lambda: pt.open(other[0]))
+    tw = Z.QMenu(m) if scherm2.SECOND else m.addMenu(Z.T.micon("tv"), "Tweede beeld (klein venster)")
+    tw.addAction("Openen op dit scherm", lambda: _open_second(self, False))
     if _second(self):
         tw.addSeparator()
         _second(self).fill_menu(tw)
@@ -558,28 +579,73 @@ _orig_close_event = M.closeEvent
 
 
 def _close_event(self, e):
+    pt = getattr(self, "_partner", None)
+    if scherm2.SECOND and pt is not None:
+        pt.goodbye()
+    elif pt is not None and not pt.may_close():
+        return e.ignore()
     _orig_close_event(self, e)
+    if e.isAccepted() and pt is not None and pt.running():       # de tweede ZoomTV mee dicht, en zijn favorieten nog opslaan
+        pt.close(wait=8)
+        try:
+            config.save_settings(self.s)
+        except OSError:
+            pass
     w = getattr(self, "_tweede", None)
     if e.isAccepted() and w is not None and w.isVisible():
         w.finish()
 
 
 M.closeEvent = _close_event
+
+
+def _cache_path(self, kind):
+    """Zenderlijsten en gids zijn per account en voor beide schermen dezelfde bestanden."""
+    return os.path.join(config.MAIN_DIR, "cache", os.path.basename(_orig_cache_path(self, kind)))
+
+
+_orig_cache_path = M._cache_path
+M._cache_path = _cache_path
 _orig_play, _orig_play_vod = M.play, M.play_vod
 
 
+def _may(self):
+    pt = getattr(self, "_partner", None)
+    if pt is not None and not pt.may_play():
+        return False
+    if getattr(self, "_tell_quiet", False):
+        self._tell_quiet = False
+        QTimer.singleShot(2500, lambda: self._opt("mute") in (True, "yes") and self.osd("🔇  Geluid uit, druk op M", 8000))
+    return True
+
+
 def _play(self, *a, **k):
+    if not _may(self):
+        return None
     _free_account(self)
     return _orig_play(self, *a, **k)
 
 
 def _play_vod(self, url, *a, **k):
     if "://" in str(url):
+        if not _may(self):
+            return None
         _free_account(self)
     return _orig_play_vod(self, url, *a, **k)
 
 
 M.play, M.play_vod = _play, _play_vod
+_orig_switch = M.switch_account
+
+
+def _switch_account(self, i):
+    pt = getattr(self, "_partner", None)
+    if scherm2.SECOND and pt is not None:            # favorieten van het oude account eerst nog doorgeven
+        pt.give_state()
+    _orig_switch(self, i)
+
+
+M.switch_account = _switch_account
 # De zelftest van ZoomTV test mpv; hier zinloos, en het venster liep erop vast (hang.log 24-12 15:54).
 M.open_selftest = lambda self: self.osd("De zelftest is voor de gewone ZoomTV (mpv), niet voor ZoomTV DS", 4000)
 
@@ -774,6 +840,11 @@ def main():
     w = Z.MainWindow(_NoMpv())
     app.main_window = w
     w.restore_geometry()
+    if scherm2.SECOND:
+        sc = next((s for s in app.screens() if s.name() == os.environ.get(scherm2.ENV_SCREEN)), None)
+        if sc is not None:
+            a = sc.availableGeometry()
+            w.setGeometry(a.adjusted(a.width() // 8, a.height() // 8, -a.width() // 8, -a.height() // 8))
     w.show_initial()
     QTimer.singleShot(0, w.init_player)
     app._hangwatch = Z.HangWatch(app)

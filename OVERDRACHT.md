@@ -235,3 +235,8 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   gekozen kleurthema. Erbij: pauze, 10 s terug/vooruit, tijdbalk met programma, LIVE, zoomstand (eigen, onthouden in s["tweede"]["zoom"]), audiospoor, logo,
   vorige zender (Backspace). Pijltjes links/rechts = spoelen (was volume; volume = muiswiel of + en -). Zelfde bediening in het menu van het grote beeld.
   `behind()` telt de gewone voorraad (tot 27 s bij deze provider) niet mee: `base` = achterstand bij het eerste pauzeren/spoelen.
+- Tweede scherm = complete tweede ZoomTV (idee gebruiker 22:40), `scherm2.py`. Eigen proces met `ZOOMTVDS_SCHERM2` (naam lokale verbinding) en eigen map
+  `%APPDATA%\ZoomTV DS\Scherm 2`; instellingen worden bij elke start vers van de eerste gemaakt (`make_settings`, eigen: OWN), liefst met het andere
+  account. Zenderlijst/gids/logo's gedeeld (`config.MAIN_DIR`). Contact: geluid bij één van beide, account met 1 verbinding maar op één scherm (hoofd
+  gaat voor), favorieten/geschiedenis terug (`merge_state`), samen dicht, geen eigen updater/systeemvak/afstandsbediening. Eigen directshow.log.
+  Het kleine venster (tweedebeeld.py) blijft voor beeld-in-beeld. Tests: tests/test_scherm2.py, op de pc tests\scherm2test.bat.

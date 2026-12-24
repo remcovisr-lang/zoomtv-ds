@@ -11,10 +11,13 @@ APP_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else 
 RES_DIR = getattr(sys, "_MEIPASS", APP_DIR)
 
 SETTINGS_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), APP_NAME)
+MAIN_DIR = SETTINGS_DIR                      # zenderlijsten, gids en logo's: samen voor beide schermen
+if os.environ.get("ZOOMTVDS_SCHERM2"):       # de tweede ZoomTV (scherm2.py) heeft eigen instellingen en logboeken
+    SETTINGS_DIR = os.path.join(SETTINGS_DIR, "Scherm 2")
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
 LOG_FILE = os.path.join(SETTINGS_DIR, "mpv.log")
 ERROR_LOG = os.path.join(SETTINGS_DIR, "fouten.log")
-LOGO_DIR = os.path.join(SETTINGS_DIR, "logos")
+LOGO_DIR = os.path.join(MAIN_DIR, "logos")
 LOGO_SIZE = QSize(56, 32)
 HAS_LOGO = Qt.UserRole + 1
 
