@@ -224,3 +224,6 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Toetsen kwamen in een ander programma terecht na werken met de muis daarin: klikken op een laagje maakte ZoomTV niet actief
   (WindowDoesNotAcceptFocus). `KeyboardBack` lost dat op; de eerste klik op het beeld is dan alleen 'terug', geen pauze.
 - 1.2.2 uitgegeven 24-12, 22:20. In Linux getest; op de pc nog te bevestigen door de gebruiker.
+- Diagnose gebruiker 22:26: alle 10 keer dat een zender openging (22:04-22:26) "geen ondertitels of teletekst" in de PMT: de provider haalt het eruit, dus
+  alleen NOS Teletekst. Voorraad op live 19-27 s, geen "buffer leeg" meer. Bijwerken 1.2.1 -> 1.2.2 zonder vastlopen (1.1.1 hing nog, 22:03).
+- Idee: knop "Zender" in de lezer verbergen als de zender geen teletekst meestuurt.
