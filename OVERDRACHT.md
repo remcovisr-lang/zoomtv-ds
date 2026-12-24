@@ -167,3 +167,5 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   `latest-ds.json` (version, notes, url, size, sha256), orphan-commit + force push. ALTIJD de nieuwste ZoomTV-installer en `latest.json` laten staan,
   en omgekeerd bij een ZoomTV-uitgave de DS-bestanden laten staan. Alleen de nieuwste installer van elk bewaren.
 - Bijwerken stopt eerst het speler-programma, start dan de installer stil; die start ZoomTV DS weer.
+- 1.0.3 (24-12, 19:10): 'volledig scherm bij het starten' deed niets doordat start_mode standaard "window" is (en dan gemaximaliseerd
+  terugkomt). `_show_initial` zet hem eenmalig op "fullscreen" (`ds_fs_default`). bouw_installer.bat opent de installer niet meer zelf.

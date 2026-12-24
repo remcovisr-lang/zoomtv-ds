@@ -470,6 +470,8 @@ def _real_fullscreen(self):
         class MI(ctypes.Structure):
             _fields_ = [("cb", wt.DWORD), ("mon", wt.RECT), ("work", wt.RECT), ("fl", wt.DWORD)]
         mi = MI(ctypes.sizeof(MI))
+        if u.GetWindowLongW(wt.HWND(int(self.winId())), -16) & 0xC00000 == 0xC00000:      # WS_CAPTION: titelbalk is er nog
+            return False
         u.MonitorFromWindow.argtypes, u.MonitorFromWindow.restype = [wt.HWND, wt.DWORD], wt.HANDLE
         u.GetMonitorInfoW.argtypes, u.GetWindowRect.argtypes = [wt.HANDLE, ctypes.c_void_p], [wt.HWND, ctypes.c_void_p]
         h = wt.HWND(int(self.winId()))
@@ -484,6 +486,10 @@ def _real_fullscreen(self):
 def _show_initial(self):
     """Volledig scherm meteen bij het openen, en in de eerste seconden nakijken of het zo gebleven is (24-12: het venster
     kwam gemaximaliseerd op, pas na F11 echt volledig scherm)."""
+    if not self.s.get("ds_fs_default"):          # wens van de gebruiker (24-12): volledig scherm starten; eenmalig aangezet,
+        self.s["ds_fs_default"] = True           # daarna geldt gewoon wat er in Instellingen > Bediening staat
+        self.s["start_mode"] = "fullscreen"
+        self.save_now()
     mode = self.start_mode()
     if mode != "fullscreen":
         ds_log(f"venster bij het starten: {mode} (instelling: {self.s.get('start_mode', 'window')})")
