@@ -11,18 +11,23 @@ os.chdir(HERE)
 import config                                                    # noqa: E402
 import dsengine                                                  # noqa: E402
 import iptv_core as core                                         # noqa: E402
-from PySide6.QtCore import QPoint, Qt, QTimer                    # noqa: E402
+from PySide6.QtCore import QLockFile, QPoint, Qt, QTimer         # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
 
-F = open(os.path.join(HERE, "dstest.log"), "w", encoding="utf-8", buffering=1)
+F = None
 
 
 def log(t):
+    global F
+    F = F or open(os.path.join(HERE, "dstest.log"), "w", encoding="utf-8", buffering=1)
     F.write(time.strftime("%H:%M:%S ") + t + "\n")
 
 
 def main():
     app = QApplication(sys.argv)
+    lock = QLockFile(os.path.join(HERE, "dstest.lock"))
+    if not lock.tryLock(100):
+        return                                          # er draait al een zelftest
     win = QWidget(None, Qt.WindowStaysOnTopHint)
     win.setWindowTitle("ZoomTV DS zelftest - even laten staan, sluit vanzelf")
     win.setStyleSheet("background:black")
@@ -34,15 +39,12 @@ def main():
     p = dsengine.DSPlayer(win, log)
     p["user-agent"] = ua
     p["volume"] = 5
+    p.warm(s.get("xt_server"))
     hist = [u for u in s.get("history", []) if u.startswith("http")][:6]
     films = [u for u in s.get("vod_pos", {}) if u.startswith("http")][:2]
     tv = os.path.join(HERE, "testvideo.mp4")
     jobs = [(f"testvideo {r}", tv, r) for r in dsengine.RENDERERS]
-    if "geduld" in sys.argv:            # helpt het om bij een trage provider snel opnieuw te vragen?
-        jobs += [(f"zender {n + 1} {g}", u, "madvr") for k in (1, 2) for g in ("geduldig", "opnieuw", "geduldig",
-                 "opnieuw") for n, u in enumerate(hist[:4])][:28]
-    else:
-        jobs += [(f"zender {n + 1} ronde {k}", u, "madvr") for k in (1, 2) for n, u in enumerate(hist)]
+    jobs += [(f"zender {n + 1} ronde {k}", u, "madvr") for k in (1, 2, 3) for n, u in enumerate(hist)]
     jobs += [(f"zender 1 {r}", u, r) for r in ("mpcvr", "evr") for u in hist[:1]]
     jobs += [(f"film {n + 1}", u, "madvr") for n, u in enumerate(films)]
     log(f"{len(hist)} zenders, {len(films)} films")
@@ -63,7 +65,6 @@ def main():
         name, url, r = jobs[st["i"]]
         log(f"--- {name}")
         p.command("stop")
-        p._send(["patience", 25] if "geduldig" in name else ["patience", 2.5, 2.5, 25])
         p.set_renderer(r)
         st.update(t=time.time(), first=None, grab=None)
         p.play(url)

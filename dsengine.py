@@ -495,8 +495,9 @@ class _Engine:
                     self.do(["load", *self._cur])
                     if pos:
                         self.cmd(("seek", str(pos), "absolute"))
-        elif kind == "patience":
-            self.relay.patience = tuple(float(x) for x in job[1:])
+        elif kind == "warm":
+            import tsrelay
+            tsrelay.DNS.warm(job[1])
         elif kind == "place":
             self.size = tuple(job[1:5])
             if self.g is not None:
@@ -955,6 +956,11 @@ class DSPlayer:
             p.wait(5)
         except Exception:
             p.kill()
+
+    def warm(self, url):
+        """Servernaam vast opzoeken, zodat de eerste zender meteen opent."""
+        if url:
+            self._send(["warm", url if "://" in url else "http://" + url])
 
     def set_renderer(self, key):
         self._renderer = key

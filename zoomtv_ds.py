@@ -62,6 +62,7 @@ def init_player(self):
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
     ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart =====")
     self.player = dsengine.DSPlayer(self.video, ds_log, self.s.get("ds_renderer") or "madvr")
+    self.player.warm(self.s.get("xt_server"))
     self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
     try:
         self.player["volume"] = int(self.s["volume"])

@@ -11,6 +11,7 @@ import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -18,6 +19,64 @@ TS = 188
 MAX_BUF = 48 * 1024 * 1024
 KEY_WAIT = 8.0                       # zo lang op een compleet beeld wachten, daarna alles doorgeven
 VIDEO_TYPES = {0x01: "mpeg1", 0x02: "mpeg2", 0x1B: "h264", 0x24: "hevc"}
+
+
+class Dns:
+    """Onthoudt opgezochte adressen. Op de pc van de gebruiker duurde het opzoeken van de servernaam vaak 2, 6 of
+    11 s (gemeten 24-12-2026; Windows probeert dan meerdere DNS-servers). Een bekend adres wordt meteen gebruikt
+    en op de achtergrond ververst; lukt verbinden niet, dan wordt het vergeten."""
+    REFRESH = 120
+
+    def __init__(self):
+        self.real, self.known, self.busy, self.log = socket.getaddrinfo, {}, set(), lambda t: None
+
+    def lookup(self, host, port, *a, **k):
+        if host in ("127.0.0.1", "localhost") or not isinstance(host, str):
+            return self.real(host, port, *a, **k)
+        key = (host, port) + a + tuple(sorted(k.items()))
+        hit = self.known.get(key)
+        if hit:
+            if time.time() - hit[0] > self.REFRESH and key not in self.busy:
+                self.busy.add(key)
+                threading.Thread(target=self._fresh, args=(key, host, port, a, k), daemon=True).start()
+            return hit[1]
+        return self._ask(key, host, port, a, k)
+
+    def _ask(self, key, host, port, a, k):
+        t = time.time()
+        res = self.real(host, port, *a, **k)
+        if time.time() - t > 1:
+            self.log(f"DS: servernaam opzoeken (DNS) duurde {time.time() - t:.1f} s")
+        self.known[key] = (time.time(), res)
+        return res
+
+    def _fresh(self, key, *a):
+        try:
+            self._ask(key, *a)
+        except OSError:
+            pass
+        finally:
+            self.busy.discard(key)
+
+    def forget(self):
+        self.known.clear()
+
+    def warm(self, url):
+        """Adres vast opzoeken (bij het starten), zodat de eerste zender ook snel is."""
+        u = urllib.parse.urlsplit(url)
+        if u.hostname:
+            port = u.port or (443 if u.scheme == "https" else 80)
+            threading.Thread(target=lambda: self._try(u.hostname, port), daemon=True).start()
+
+    def _try(self, host, port):
+        try:
+            self.lookup(host, port, 0, socket.SOCK_STREAM)      # precies zoals http.client het straks vraagt
+        except OSError:
+            pass
+
+
+DNS = Dns()
+socket.getaddrinfo = DNS.lookup
 
 
 def _has_key(kind, data):
@@ -185,11 +244,13 @@ class Live:
                 try:
                     r = _open(self.url, self.ua, None, wait, hops)
                     break
-                except (TimeoutError, urllib.error.URLError) as e:
-                    slow = isinstance(getattr(e, "reason", e), TimeoutError)
-                    if not slow or self.closed or n == len(self.patience) - 1:
+                except urllib.error.HTTPError:
+                    raise
+                except OSError as e:
+                    DNS.forget()                      # misschien een verouderd adres
+                    if self.closed or n == len(self.patience) - 1:
                         raise
-                    self.log(f"DS: provider antwoordt niet binnen {wait:g} s, opnieuw vragen")
+                    self.log(f"DS: provider reageert niet ({type(getattr(e, 'reason', e)).__name__}), opnieuw vragen")
             try:
                 r.fp.raw._sock.settimeout(20)
             except Exception:
@@ -327,12 +388,12 @@ class Film:
 
 
 class Relay:
-    # Zo lang (s) wachten op antwoord van de provider; komt er niets, dan verbreken en opnieuw vragen. De
-    # laatste keer geduldig. (Gemeten 24-12: de eerste server deed er soms precies 6 of 11 s over.)
-    patience = (2.5, 2.5, 25)
+    # Zo lang (s) wachten op antwoord van de provider; komt er niets, dan verbreken en opnieuw vragen.
+    patience = (5, 25)
 
     def __init__(self, log):
         self.log, self.item, self.n = log, None, 0
+        DNS.log = log
         relay = self
 
         class H(BaseHTTPRequestHandler):
