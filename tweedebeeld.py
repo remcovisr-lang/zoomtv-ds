@@ -98,6 +98,7 @@ class SecondWindow(QWidget):
         self.setStyleSheet("#Tweede { background:black; }")
         self.video = _Video(self)
         self.player, self.big, self.closing = None, False, False
+        self._old, self._until = None, 0.0
         self.chans, self.shown, self.acc = {}, [], None        # chans: account -> zenders
         self.cur, self.want, self.fails, self.bad_since = None, False, 0, 0.0
         self.want_name = ""
@@ -580,8 +581,25 @@ class SecondWindow(QWidget):
 
     # ---------------------------------------------------------------- sluiten
     def closeEvent(self, e):
+        """Eerst de speler laten stoppen, dan pas het venster weg. Andersom wachten het venster en madVR op elkaar (20 s vast,
+        gemeten 24-12); intussen blijft ZoomTV gewoon werken."""
         self.stop()
+        p = self._old
+        if p is not None and p.poll() is None and time.time() < self._until:
+            e.ignore()
+            QTimer.singleShot(40, self.close)
+            return
+        if p is not None and p.poll() is None:
+            p.kill()
         super().closeEvent(e)
+
+    def finish(self):
+        """ZoomTV DS sluit af: hier wél even wachten tot de tweede speler weg is."""
+        self.stop()
+        while self._old is not None and self._old.poll() is None and time.time() < self._until:
+            QApplication.processEvents()
+            time.sleep(0.01)
+        self.close()
 
     def stop(self):
         if self.closing:
@@ -592,8 +610,9 @@ class SecondWindow(QWidget):
         self.hide_t.stop()
         had = self.sound()
         p, self.player = self.player, None
-        self.layer.close()
-        self.panel.close()
+        self.layer.hide()
+        self.panel.hide()
+        self._old, self._until = p._proc if p is not None else None, time.time() + 6
         if p is not None:
             threading.Thread(target=p.terminate, daemon=True, name="tweede-stop").start()
         if had:                                      # geluid terug naar het grote beeld

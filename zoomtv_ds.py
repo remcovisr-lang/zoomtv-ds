@@ -482,6 +482,17 @@ M._win_hdr_auto, M.update_hdr = _win_hdr_auto, _update_hdr
 winhdr.set_hdr = _switch_hdr
 M._present_plan = lambda self: (1, None)
 M.open_pip, M.close_pip = _open_pip, _close_pip
+_orig_close_event = M.closeEvent
+
+
+def _close_event(self, e):
+    _orig_close_event(self, e)
+    w = getattr(self, "_tweede", None)
+    if e.isAccepted() and w is not None and w.isVisible():
+        w.finish()
+
+
+M.closeEvent = _close_event
 _orig_play, _orig_play_vod = M.play, M.play_vod
 
 

@@ -77,7 +77,7 @@ def main():
     p["volume"] = 0
     t = tweedebeeld.SecondWindow(w, log)
     t.chans[1] = [core.Channel(name=f"Zender {n}", url=url + f"{n}.ts") for n in (1, 2)]
-    bad = [0]
+    bad, mem = [0], {}
 
     def shown(v):
         pt = v.mapToGlobal(QPoint(0, 0)) - v.screen().geometry().topLeft()
@@ -96,7 +96,17 @@ def main():
             s, pos = shown(v), pl.position() if pl else None
             ok = pos is not None and pos > 1 and abs(s + 0.5 - pos) < 1.3
             bad[0] += not ok
+            if not ok:
+                pt = v.mapToGlobal(QPoint(0, 0)) - v.screen().geometry().topLeft()
+                v.screen().grabWindow(0, pt.x(), pt.y(), v.width(), v.height()).save(
+                    os.path.join(HERE, "tests", f"fout_{len(os.listdir(os.path.join(HERE, 'tests')))}_{who}.png"))
             log(f"{'GOED' if ok else 'FOUT'} {name}, {who}: beeld toont {s} s, positie {pos and round(pos, 2)}, {t.geometry().getRect()}")
+
+    def check1(name):
+        s, pos = shown(w.video), p.position()
+        ok = pos is not None and abs(s + 0.5 - pos) < 1.3
+        bad[0] += not ok
+        log(f"{'GOED' if ok else 'FOUT'} {name}: beeld toont {s} s, positie {pos and round(pos, 2)}")
 
     def sound(name, big, small):
         a = (p.cached("mute")[1] in (False, None), t.sound())
@@ -111,9 +121,12 @@ def main():
              (6000, lambda: t.play(t.shown[0])), (100, lambda: check("klein venster")), (100, lambda: sound("begin", True, False)),
              (400, t.toggle_sound), (100, lambda: sound("na de geluidsknop", False, True)),
              (4000, other), (100, lambda: check("heel scherm op het andere scherm")),
-             (6000, lambda: t.zap(1)), (100, lambda: check("na zappen")),
-             (3000, lambda: t.show_on(w.screen(), False)), (100, lambda: check("weer klein")),
-             (3000, t.close), (100, lambda: sound("na sluiten", True, False)), (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
+             (2500, lambda: check("heel scherm, 4 s later")),
+             (2500, lambda: t.zap(1)), (3500, lambda: check("2,5 s na zappen")), (100, lambda: check("6 s na zappen")),
+             (3000, lambda: t.show_on(w.screen(), False)), (4000, lambda: check("weer klein")), (100, lambda: check("weer klein, 4 s later")),
+             (100, lambda: (mem.update(t=time.time()), t.close())), (1500, lambda: None),
+             (100, lambda: log(f"{'GOED' if time.time() - mem['t'] < 3 and not t.isVisible() else 'FOUT'} sluiten in {time.time() - mem['t']:.1f} s, dicht: {not t.isVisible()}")),
+             (1000, lambda: check1("groot na sluiten")), (100, lambda: sound("na sluiten", True, False)), (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
 
     def nxt(i=0):
         if i >= len(steps):
