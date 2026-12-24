@@ -452,7 +452,20 @@ def _check_edge(self):
     return None
 
 
+def _ttx_on_top(name):
+    """Na het opnieuw neerleggen van de muislaag hoort ook teletekst daar weer bovenop."""
+    orig = getattr(M, name)
+
+    def run(self, *a, **k):
+        orig(self, *a, **k)
+        if _ttx_open(self):
+            self._ttx.raise_()
+    setattr(M, name, run)
+
+
 M.check_edge = _check_edge
+_ttx_on_top("raise_osds")
+_ttx_on_top("_place_catcher")
 import extras                                       # noqa: E402
 _k = next((k for k in extras.KEYS if any("ndertitel" in what for _t, what in k[2])), extras.KEYS[-1])
 _k[2].append(("X", "Teletekst (cijfers = pagina, pijltjes = bladeren)"))
