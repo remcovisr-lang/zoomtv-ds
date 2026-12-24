@@ -140,6 +140,7 @@ def main():
     def hdr_open():
         p.on_hdr = on_hdr
         p.set_renderer("madvr")
+        p.set_zoom(mode=5)
         mem.update(t=time.time(), hint=None)
         p.play(os.path.join(HERE, "tests", "hdr10.mkv"))
 
@@ -150,7 +151,7 @@ def main():
         log(f"{'GOED' if ok else 'FOUT'} HDR vooraf bekend: {mem['hint']}, beeldtype {g}, positie {p.position()}, "
             f"balken {p.cached('ds-bars')[1]}")
 
-    steps += [(12000, hdr_open), (100, hdr_check), (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
+    steps += [(7500, hdr_open), (100, hdr_check), (100, lambda: log(f"KLAAR, {bad[0]} fout"))]
 
     def nxt(i=0):
         if i >= len(steps):

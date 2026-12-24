@@ -121,3 +121,15 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Beeldtype niet in de kop (mp4, live hevc): oude weg (suspend/resume), maar resume na 0,7 s en `tsrelay.Film._again` geeft de
   al opgehaalde stukjes uit het geheugen (geen 5-6 vragen van 0,4 s).
 - Terug naar gewoon beeld: na 3 s (was 15), na stoppen 5 s (was 60; ZoomTV zelf doet het na stoppen eigenlijk nooit).
+- Nog te bevestigen op de pc: echte Windows-omschakeling vooraf (directshow.log: "HDR van Windows aan ... (vooraf)") en zwarte
+  balken bij HDR met madVR (grijper gaf bij hdr10-testfilm 0x80004005; `grab_how` probeert nu meer manieren).
+
+## Superzoom schuiven en korte meldingen (24-12-2026, 17:10; op de pc gemeten)
+- madVR flitste bij elke stap (shader weghalen + 35-90 ms vertalen + terugzetten): 26 sprongen van ca. 60 px in 5 s. Nu zit de
+  stand in de MAAT van het beeld (`SetDestinationPosition` een paar pixels groter dan het venster); de shader leest die
+  uit c0 (`_SZ_VAR`, sleutel "maat"). Schuiven = geen shaderwissel meer: 0 sprongen (tests\schuiftest.py), zoommeting 18/18.
+  Alleen bij een andere venstermaat komt er een nieuwe shader (na 0,12 s rust).
+- MPC Video Renderer flitste niet; krijgt tijdens het schuiven een lichte shader en na 0,5 s de scherpe (`settle`).
+- Superzoom sterkte 0% = gelijkmatig uitrekken (sprong eerst terug naar Normaal met zwarte randen).
+- `dsosd.MessageOsd`: korte meldingen linksboven. ZoomTV's osd() gaat via mpv 'show-text' en was in DS dus onzichtbaar.
+- Tests: tests\superzoomtest.bat (HDR-kop, schuiven, zoommeting), tests\balkentest.bat.
