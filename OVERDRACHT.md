@@ -223,3 +223,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   balk, bovenmenu, zenderlijst, mini-gids en zenderbalk niet in beeld zolang teletekst open is (`_quiet`, `_check_edge` in zoomtv_ds.py).
 - Toetsen kwamen in een ander programma terecht na werken met de muis daarin: klikken op een laagje maakte ZoomTV niet actief
   (WindowDoesNotAcceptFocus). `KeyboardBack` lost dat op; de eerste klik op het beeld is dan alleen 'terug', geen pauze.
+- 1.2.2 uitgegeven 24-12, 22:20. In Linux getest; op de pc nog te bevestigen door de gebruiker.
