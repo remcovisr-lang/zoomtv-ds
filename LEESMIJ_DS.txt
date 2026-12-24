@@ -1,0 +1,13 @@
+ZoomTV DS - ZoomTV met madVR en LAV (DirectShow, zoals MPC-HC)
+=============================================================
+
+Nodig: het K-Lite Codec Pack (met madVR en LAV Filters) en Python 3.12 (dezelfde als voor ZoomTV).
+Starten: dubbelklik start.bat. Bij problemen: start_debug.bat (laat foutmeldingen zien).
+
+ZoomTV DS neemt bij de eerste start je account, favorieten en lijsten over van ZoomTV, maar heeft daarna eigen
+instellingen (%APPDATA%\ZoomTV DS). ZoomTV zelf blijft gewoon werken.
+
+Beeld en HDR regelt madVR, met dezelfde instellingen als in MPC-HC (madVR-instellingen: rechtsklik op het
+madVR-pictogram rechtsonder bij de klok, of Ctrl+J in beeld voor de gegevens).
+
+Let op: je abonnement staat 1 verbinding toe. Gebruik ZoomTV en ZoomTV DS niet tegelijk voor live tv.

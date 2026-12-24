@@ -1,0 +1,2 @@
+0837e5326e710f49e2ab0a8d995da0708047442e Thu Oct 22 12:01:09 2026 -0300
+Bron: https://github.com/Artoriuz/ArtCNN (MIT-licentie, zie ArtCNN_LICENSE.txt)

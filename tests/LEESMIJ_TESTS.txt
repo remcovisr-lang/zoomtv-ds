@@ -1,0 +1,9 @@
+Tests voor ZoomTV (voor wie verder ontwikkelt; niet nodig om ZoomTV te gebruiken)
+
+- nepserver.py     : nep-Xtream-server op poort 8780 (14 zenders, EPG, 48 films, 20 series, terugkijken)
+- maak_testmedia.py: maakt testbeeld, logo's en posters in de map 'werk'
+- sweep.py         : drukt automatisch op alle knoppen en menu's (29 stappen) en meldt fouten
+- muistest.py      : muisbediening in volledig beeld (balk, cursor, randen, tijdbalk, dubbelklik)
+- run_tests.sh     : alles in één keer (Linux met xvfb)
+
+Verwacht resultaat: "STAPPEN: 29 | FOUTEN: 0".

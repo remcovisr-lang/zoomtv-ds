@@ -1,0 +1,11 @@
+# Alles wat opnieuw gemaakt kan worden of te groot is voor versiebeheer
+_oud/
+build/
+dist/
+installer/
+__pycache__/
+*.pyc
+*.dll
+*.exe
+python_keuze.txt
+tests/werk/

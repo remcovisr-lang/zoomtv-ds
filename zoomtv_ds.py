@@ -1,0 +1,145 @@
+"""ZoomTV DS: ZoomTV met DirectShow als speler (LAV Splitter + LAV Video/Audio + madVR, zoals MPC-HC).
+
+Alle bediening, lijsten, gids, films en series komen uit de gewone ZoomTV-code (zoomtv.py e.a., hier
+meegekopieerd). Dit bestand vervangt alleen de speler: mpv eruit, dsengine.DSPlayer erin. Wat aan mpv vastzit
+(RTX VSR, flip-modus, AI-shaders, HDR-automatiek van ZoomTV, beeld-in-beeld) staat in ZoomTV DS uit: madVR
+regelt beeld en HDR zelf, met de instellingen die je ook in MPC-HC gebruikt.
+
+Instellingen: %APPDATA%\\ZoomTV DS (bij de eerste start overgenomen van ZoomTV)."""
+import os
+import shutil
+import sys
+import time
+
+import config          # in deze kopie: APP_NAME = "ZoomTV DS"
+
+
+def _first_start():
+    """Eerste keer: account, favorieten, lijsten en de opgeslagen zenders/gids van ZoomTV overnemen."""
+    old = os.path.join(os.path.dirname(config.SETTINGS_DIR), "ZoomTV")
+    if os.path.exists(config.SETTINGS_FILE) or not os.path.exists(os.path.join(old, "settings.json")):
+        return
+    os.makedirs(config.SETTINGS_DIR, exist_ok=True)
+    shutil.copy2(os.path.join(old, "settings.json"), config.SETTINGS_FILE)
+    for d in ("cache", "logos"):
+        if os.path.isdir(os.path.join(old, d)):
+            try:
+                shutil.copytree(os.path.join(old, d), os.path.join(config.SETTINGS_DIR, d), dirs_exist_ok=True)
+            except Exception:
+                pass
+
+
+_first_start()
+
+import zoomtv as Z                                  # noqa: E402
+import dsengine                                     # noqa: E402
+from PySide6.QtCore import QTimer                  # noqa: E402
+from PySide6.QtWidgets import QApplication          # noqa: E402
+
+DS_LOG = os.path.join(config.SETTINGS_DIR, "directshow.log")
+
+
+def ds_log(text):
+    try:
+        os.makedirs(config.SETTINGS_DIR, exist_ok=True)
+        with open(DS_LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
+    except OSError:
+        pass
+
+
+class _NoMpv:
+    """ZoomTV DS gebruikt geen mpv; alleen nodig omdat MainWindow een 'mpv-module' meekrijgt."""
+    lazy_decoder = None
+
+    class MPV:
+        def __init__(self, *a, **k):
+            raise RuntimeError("ZoomTV DS gebruikt geen mpv")
+
+
+def init_player(self):
+    os.makedirs(config.SETTINGS_DIR, exist_ok=True)
+    try:
+        if os.path.exists(DS_LOG) and os.path.getsize(DS_LOG) > 2_000_000:
+            os.replace(DS_LOG, DS_LOG + ".vorige")
+    except Exception:
+        pass
+    ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart =====")
+    self.player = dsengine.DSPlayer(self.video, ds_log)
+    self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
+    try:
+        self.player["volume"] = int(self.s["volume"])
+    except Exception:
+        pass
+    self.poll_timer.start()
+    self.epg_timer.start()
+    self.rec_timer = QTimer(self)
+    self.rec_timer.setInterval(5000)
+    self.rec_timer.timeout.connect(self.scheduler_tick)
+    self.rec_timer.start()
+    QTimer.singleShot(4000, self.scheduler_tick)
+    self.update_account_button()
+    self.load_playlist()
+    try:
+        self.init_tray()
+    except Exception:
+        self.tray = None
+    self.remote = None
+    self.apply_remote(quiet=True)
+    self.updater = None                    # ZoomTV DS werkt (nog) niet zichzelf bij
+
+
+def _nothing(self, *a, **k):
+    return None
+
+
+def _open_pip(self, i):
+    self.osd("Beeld-in-beeld zit (nog) niet in ZoomTV DS", 3000)
+
+
+M = Z.MainWindow
+M.init_player = init_player
+for _name in ("update_vsr", "_flip_tick", "_apply_shaders", "update_hdr", "_perf_adapt", "_check_passthrough",
+              "update_present", "_set_fps_override", "_auto_refresh", "update_superzoom", "_speed_check",
+              "_restore_hz", "_kick_video", "win_hdr_restore"):
+    if hasattr(M, _name):
+        setattr(M, _name, _nothing)
+M.vsr_state = lambda self: 0.0
+M.hdr_info = lambda self: ""
+M._present_plan = lambda self: (1, None)
+M.open_pip = _open_pip
+
+
+def main():
+    Z.install_error_handlers()
+    app = QApplication(sys.argv)
+    app.setApplicationName(config.APP_NAME)
+    try:
+        from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+        QLocale.setDefault(QLocale(QLocale.Dutch, QLocale.Netherlands))
+        app._qt_nl = QTranslator(app)
+        for d in (os.path.join(Z.RES_DIR, "translations"), QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            if app._qt_nl.load("qtbase_nl", d):
+                app.installTranslator(app._qt_nl)
+                break
+    except Exception:
+        pass
+    from PySide6.QtGui import QIcon
+    for p in (os.path.join(Z.RES_DIR, "zoomtv.ico"), os.path.join(Z.APP_DIR, "zoomtv.ico")):
+        if os.path.exists(p):
+            app.setWindowIcon(QIcon(p))
+            break
+    app.setStyle("Fusion")
+    app.setStyleSheet(Z.T.STYLESHEET)
+    app._titlebar = Z.TitleBarColor(app)
+    w = Z.MainWindow(_NoMpv())
+    app.main_window = w
+    w.restore_geometry()
+    w.show_initial()
+    QTimer.singleShot(0, w.init_player)
+    app._hangwatch = Z.HangWatch(app)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
