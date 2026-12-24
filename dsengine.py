@@ -495,8 +495,8 @@ class _Engine:
                     self.do(["load", *self._cur])
                     if pos:
                         self.cmd(("seek", str(pos), "absolute"))
-        elif kind == "gap":
-            self.relay.gap = float(job[1])
+        elif kind == "patience":
+            self.relay.patience = tuple(float(x) for x in job[1:])
         elif kind == "place":
             self.size = tuple(job[1:5])
             if self.g is not None:
@@ -798,7 +798,10 @@ def host_main(owner):
     user32.SetTimer(None, 0, 200, None)
     send({"ready": True})
     while user32.GetMessageW(byref(msg), None, 0, 0) > 0:
-        if not msg.hWnd and msg.message == WM_APP:
+        # Niet alleen bij WM_APP kijken: draait madVR/COM tijdens het afsluiten zijn eigen berichtenlus, dan gaat
+        # zo'n wekbericht verloren en bleef de opdracht liggen ('na zappen gebeurt er niets'). De klok (200 ms)
+        # vangt dat nu op.
+        while not jobs.empty():
             batch = []
             while not jobs.empty():
                 batch.append(jobs.get_nowait())
@@ -816,7 +819,7 @@ def host_main(owner):
                     eng.do(job)
                 except Exception as e:
                     log(f"DS: {job[0]} mislukt: {e}\n{traceback.format_exc()}")
-        elif not msg.hWnd and msg.message == WM_TIMER:
+        if not msg.hWnd and msg.message == WM_TIMER:
             try:
                 eng.poll()
             except Exception:

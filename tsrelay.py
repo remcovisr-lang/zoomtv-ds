@@ -154,8 +154,8 @@ def _kill(resp):
 
 
 class Live:
-    def __init__(self, url, ua, log):
-        self.url, self.ua, self.log = url, ua, log
+    def __init__(self, url, ua, log, patience=(25,)):
+        self.url, self.ua, self.log, self.patience = url, ua, log, patience
         self.cond = threading.Condition()
         self.chunks, self.size = [], 0
         self.mode = None                 # None = bezig, "ts", "direct" (geen transportstream) of "fout"
@@ -180,8 +180,20 @@ class Live:
     def _run(self):
         t0 = time.time()
         try:
-            hops = _Hops()
-            r = _open(self.url, self.ua, hops=hops)
+            for n, wait in enumerate(self.patience):
+                hops = _Hops()
+                try:
+                    r = _open(self.url, self.ua, None, wait, hops)
+                    break
+                except (TimeoutError, urllib.error.URLError) as e:
+                    slow = isinstance(getattr(e, "reason", e), TimeoutError)
+                    if not slow or self.closed or n == len(self.patience) - 1:
+                        raise
+                    self.log(f"DS: provider antwoordt niet binnen {wait:g} s, opnieuw vragen")
+            try:
+                r.fp.raw._sock.settimeout(20)
+            except Exception:
+                pass
             self.resp = r
             if self.closed:
                 return
@@ -315,7 +327,9 @@ class Film:
 
 
 class Relay:
-    gap = 0.0                            # rust tussen de oude en de nieuwe verbinding (s)
+    # Zo lang (s) wachten op antwoord van de provider; komt er niets, dan verbreken en opnieuw vragen. De
+    # laatste keer geduldig. (Gemeten 24-12: de eerste server deed er soms precies 6 of 11 s over.)
+    patience = (2.5, 2.5, 25)
 
     def __init__(self, log):
         self.log, self.item, self.n = log, None, 0
@@ -346,16 +360,12 @@ class Relay:
         it, self.item = self.item, None
         if it is not None:
             it.close()
-            self.closed_at = time.time()
 
     def open(self, url, ua, abort=lambda: False):
         """-> (adres voor LAV of None bij mislukt/afgebroken, zit er beeld in?)"""
         self.close()
         if not re.match(r"https?://", url, re.I):
             return url, True
-        rest = self.gap - (time.time() - getattr(self, "closed_at", 0))
-        if rest > 0:
-            time.sleep(rest)
         self.n += 1
         port = self.srv.server_address[1]
         path = url.split("?")[0].lower()
@@ -365,7 +375,7 @@ class Relay:
             return f"http://127.0.0.1:{port}/{self.n}.{ext if len(ext) < 5 else 'ts'}", True
         if ext in ("m3u8", "mpd"):
             return url, True
-        self.item = it = Live(url, ua, self.log)
+        self.item = it = Live(url, ua, self.log, self.patience)
         mode = it.wait(abort)
         if mode == "ts":
             return f"http://127.0.0.1:{port}/{self.n}.ts", it.video

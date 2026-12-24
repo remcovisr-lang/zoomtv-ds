@@ -38,9 +38,9 @@ def main():
     films = [u for u in s.get("vod_pos", {}) if u.startswith("http")][:2]
     tv = os.path.join(HERE, "testvideo.mp4")
     jobs = [(f"testvideo {r}", tv, r) for r in dsengine.RENDERERS]
-    if "pauze" in sys.argv:             # helpt het om de provider even rust te geven tussen twee zenders?
-        jobs += [(f"zender {n + 1} gap {g}", u, "madvr") for k in (1, 2) for g in (0.0, 0.7, 1.5) for n, u in
-                 enumerate(hist[:4])]
+    if "geduld" in sys.argv:            # helpt het om bij een trage provider snel opnieuw te vragen?
+        jobs += [(f"zender {n + 1} {g}", u, "madvr") for k in (1, 2) for g in ("geduldig", "opnieuw", "geduldig",
+                 "opnieuw") for n, u in enumerate(hist[:4])][:28]
     else:
         jobs += [(f"zender {n + 1} ronde {k}", u, "madvr") for k in (1, 2) for n, u in enumerate(hist)]
     jobs += [(f"zender 1 {r}", u, r) for r in ("mpcvr", "evr") for u in hist[:1]]
@@ -63,8 +63,7 @@ def main():
         name, url, r = jobs[st["i"]]
         log(f"--- {name}")
         p.command("stop")
-        gap = 0.0 if "gap" not in name else float(name.split("gap ")[1].split()[0])
-        p._send(["gap", gap])
+        p._send(["patience", 25] if "geduldig" in name else ["patience", 2.5, 2.5, 25])
         p.set_renderer(r)
         st.update(t=time.time(), first=None, grab=None)
         p.play(url)
