@@ -240,3 +240,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   account. Zenderlijst/gids/logo's gedeeld (`config.MAIN_DIR`). Contact: geluid bij één van beide, account met 1 verbinding maar op één scherm (hoofd
   gaat voor), favorieten/geschiedenis terug (`merge_state`), samen dicht, geen eigen updater/systeemvak/afstandsbediening. Eigen directshow.log.
   Het kleine venster (tweedebeeld.py) blijft voor beeld-in-beeld. Tests: tests/test_scherm2.py, op de pc tests\scherm2test.bat.
+- 1.2.3 uitgegeven 24-12, 22:55. scherm2test op de pc 22:50: 11/11 goed. De nieuwe balk van het kleine venster is alleen in Linux getest.
