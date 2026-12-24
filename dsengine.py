@@ -457,7 +457,7 @@ class _Engine:
                 return
             # Bij live tv vond LAV soms alleen het geluid (het beeld zat nog niet in het eerste stukje stream):
             # dan geluid zonder beeld. Opnieuw openen helpt (diagnose 24-12: 'uitgangen: Audio=ja').
-            if self.g.has_video or attempt == 2:
+            if self.g.has_video or attempt == 1:
                 break
             self.log(f"DS: geen beeldspoor gevonden, opnieuw openen (poging {attempt + 2})")
             self.g.close()
@@ -626,6 +626,25 @@ class _Engine:
         self.flush()
 
 
+def _lav_network_probe(log, want_ms=5000):
+    """LAV Splitter kijkt bij een netwerkstream standaard maar kort (ca. 1 s) welke sporen erin zitten. Bij
+    sommige IPTV-zenders zat het beeld daar nog niet in: alleen geluid (diagnose 24-12, ook na 3x opnieuw
+    openen). Langer laten kijken. Dit is de instelling van de losse LAV Splitter (niet die in MPC-HC zelf)."""
+    try:
+        import winreg
+        k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\LAV\Splitter")
+        try:
+            cur = int(winreg.QueryValueEx(k, "NetworkStreamAnalysisDuration")[0])
+        except OSError:
+            cur = 0
+        if cur < want_ms:
+            winreg.SetValueEx(k, "NetworkStreamAnalysisDuration", 0, winreg.REG_DWORD, want_ms)
+            log(f"DS: LAV Splitter kijkt nu {want_ms / 1000:g} s naar een stream (was {cur or 'standaard'})")
+        winreg.CloseKey(k)
+    except Exception as e:
+        log(f"DS: LAV-instelling niet aangepast ({e})")
+
+
 def host_main(owner):
     """Startpunt van het speler-proces. Eén thread doet alles: Windows-berichten (GetMessage, zonder Python-slot,
     dus het madVR-venster reageert altijd) en de opdrachten van ZoomTV DS (via stdin, gewekt met WM_APP).
@@ -677,6 +696,7 @@ def host_main(owner):
         _com()
     except Exception:
         log("DS: DirectShow niet beschikbaar:\n" + traceback.format_exc())
+    _lav_network_probe(log)
     eng = _Engine(owner, send, log)
     user32.SetTimer(None, 0, 200, None)
     send({"ready": True})
