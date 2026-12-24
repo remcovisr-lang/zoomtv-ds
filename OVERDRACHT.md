@@ -45,7 +45,7 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
   Films gaan er ook door (Range, nooit 2 verbindingen tegelijk). Op de pc gemeten: 18 van 18 starts met beeld.
 - Na zappen soms niets: WM_APP-wekberichten raakten zoek in de berichtenlus van madVR/COM. Nu kijkt de lus altijd.
 - Wachten van 2/6/11 s: DNS-opzoeking op de pc van de gebruiker (VPN PrivadoVPN draait; oorzaak niet bewezen).
-  `tsrelay.Dns` onthoudt adressen. NOG NIET op de pc gemeten. Speelt waarschijnlijk ook in de gewone ZoomTV (mpv).
+  `tsrelay.Dns` onthoudt adressen. Bevestigd 24-12 15:52: opzoeken duurde op de achtergrond 11,1 s, openen intussen 0,3-0,9 s. Speelt waarschijnlijk ook in de gewone ZoomTV (mpv).
 - LAV-registerwaarde van eerder wordt bij de start weer verwijderd (`_undo_lav_setting`).
 - Beeldweergave (rechtsklik > Beeldweergave, `ds_renderer`): madVR, MPC Video Renderer, EVR; alle drie op de pc met beeld.
   EVR+ (custom presenter) is alleen ingebouwd in MPC-HC/ProgDVB en niet los te laden.
@@ -53,6 +53,8 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
   gebruiker laten testen.
 - Afspraak met de gebruiker: na deze stap madVR vergelijken met ZoomTV. Ziet hij geen duidelijk verschil, dan stoppen
   en in ZoomTV een knop "Openen in MPC-HC" voor films maken.
+
+- Gebruiker (24-12 15:54): beeld en geluid 'lijkt wel ok'. Nog geen uitspraak of madVR echt mooier is dan ZoomTV.
 
 ## Plan
 1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.

@@ -144,6 +144,8 @@ M.vsr_state = lambda self: 0.0
 M.hdr_info = lambda self: ""
 M._present_plan = lambda self: (1, None)
 M.open_pip = _open_pip
+# De zelftest van ZoomTV test mpv; hier zinloos, en het venster liep erop vast (hang.log 24-12 15:54).
+M.open_selftest = lambda self: self.osd("De zelftest is voor de gewone ZoomTV (mpv), niet voor ZoomTV DS", 4000)
 
 
 def _also_log_errors():
