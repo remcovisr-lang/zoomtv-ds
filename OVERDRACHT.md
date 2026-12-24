@@ -49,7 +49,7 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - LAV-registerwaarde van eerder wordt bij de start weer verwijderd (`_undo_lav_setting`).
 - Beeldweergave (rechtsklik > Beeldweergave, `ds_renderer`): madVR, MPC Video Renderer, EVR; alle drie op de pc met beeld.
   EVR+ (custom presenter) is alleen ingebouwd in MPC-HC/ProgDVB en niet los te laden.
-- Zelftest: `dstest.bat` -> `dstest.log` (kijkt in het venster of er echt beeld is). Eerst die draaien, dan pas de
+- Zelftest: `tests\dstest.bat` -> `dstest.log` (kijkt in het venster of er echt beeld is). Eerst die draaien, dan pas de
   gebruiker laten testen.
 - Afspraak met de gebruiker: na deze stap madVR vergelijken met ZoomTV. Ziet hij geen duidelijk verschil, dan stoppen
   en in ZoomTV een knop "Openen in MPC-HC" voor films maken.
@@ -65,7 +65,7 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - Speler-proces rekent zelf: `zoom_rect` (plaats van het beeld) en `sz_params`. Superzoom = beeld over het hele venster
   plus een HLSL-shader na het schalen: madVR via IMadVRExternalPixelShaders (ps_3_0), MPC Video Renderer via
   IExFilterConfig cmd_addPostScaleShader. EVR kent geen shaders: normaal beeld.
-- `start_meettest.bat` -> `zoomtest.log`: meet witte lijnen na. 18 van 18 goed (venster met verhouding van de 34", op de ASUS).
+- `tests\meettest.bat` -> `zoomtest.log`: meet witte lijnen na. 18 van 18 goed (venster met verhouding van de 34", op de ASUS).
 - madVR's exclusieve modus en zoekbalk staan uit (IMadVRCommand), zodat onze balken zichtbaar blijven.
 - Ctrl+J: ook IMadVRCommand keyPress heeft geen effect; `madvr_info.bat` blijft de manier.
 - Nog niet: 'Zwarte balken weg (auto)'.
@@ -76,7 +76,7 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - Getekend door een eigen Qt-laag (make_layer) met ZoomTV's `sub_options()`; los van Superzoom en weergave.
 - Losse bestanden (.srt/.vtt/.ass) en OpenSubtitles via dezelfde "sub-add"; timing en taalkeuze zoals in ZoomTV.
 - Niet: beeld-ondertitels (PGS/VobSub), DVB/teletekst bij live tv, tekstsporen in mp4.
-- `start_ondertiteltest.bat` -> `subtest.log`.
+- `tests\ondertiteltest.bat` -> `subtest.log`.
 
 ## Plan
 1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.
