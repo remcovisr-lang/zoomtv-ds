@@ -342,6 +342,19 @@ class Live:
             if first and self.mode is None and start.started:
                 self._set_mode("ts")
 
+    def hdr_kind(self):
+        """'pq', 'hlg', 'sdr' of None (onbekend), gelezen uit het begin van de stream."""
+        if self.index is None:
+            return None
+        if self.index.kind != "hevc":
+            return "sdr"
+        import hevcinfo
+        d, es, pid = self.store.read(0, 188 * 3000), bytearray(), self.index.vpid
+        for i in range(0, len(d) - 187, 188):
+            if d[i] == 0x47 and (d[i + 1] & 0x1F) << 8 | d[i + 2] == pid:
+                es += tsstore.Index._pay(d[i:i + 188])
+        return hevcinfo.from_annexb(bytes(es))
+
     def behind(self):
         """Hoeveel seconden de speler (ongeveer) achterloopt op de provider."""
         with self.cond:

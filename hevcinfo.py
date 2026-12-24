@@ -1,0 +1,145 @@
+"""Beeldtype (HDR10 / HLG / gewoon) uit de HEVC-stream zelf: de SPS (Rec. ITU-T H.265, 7.3.2.2) met de kleurgegevens (VUI)."""
+
+
+class _Bits:
+    def __init__(self, nal):
+        out, z = bytearray(), 0                 # 00 00 03 -> 00 00
+        for b in nal:
+            if z >= 2 and b == 3:
+                z = 0
+                continue
+            out.append(b)
+            z = z + 1 if b == 0 else 0
+        self.v, self.n, self.p = int.from_bytes(out, "big"), len(out) * 8, 0
+
+    def u(self, k):
+        self.p += k
+        if self.p > self.n:
+            raise ValueError("SPS te kort")
+        return self.v >> (self.n - self.p) & ((1 << k) - 1)
+
+    def ue(self):
+        k = 0
+        while not self.u(1):
+            k += 1
+            if k > 32:
+                raise ValueError("SPS onleesbaar")
+        return (1 << k) - 1 + self.u(k)
+
+
+def _sps(nal):
+    """transfer_characteristics uit een SPS (2 = niet opgegeven)"""
+    r = _Bits(nal[2:])
+    r.u(4)
+    sub = r.u(3)
+    r.u(1)
+    r.u(88 + 8)                                 # profile_tier_level
+    pres = [(r.u(1), r.u(1)) for _ in range(sub)]
+    if sub:
+        r.u(2 * (8 - sub))
+    for a, b in pres:
+        r.u(88 * a + 8 * b)
+    r.ue()
+    chroma = r.ue()
+    if chroma == 3:
+        r.u(1)
+    r.ue(), r.ue()
+    if r.u(1):
+        r.ue(), r.ue(), r.ue(), r.ue()
+    r.ue(), r.ue()
+    poc = r.ue() + 4
+    for _ in range(1 if r.u(1) == 0 else sub + 1):
+        r.ue(), r.ue(), r.ue()
+    for _ in range(6):
+        r.ue()
+    if r.u(1) and r.u(1):                       # scaling_list_data
+        for size in range(4):
+            for _ in range(0, 6, 3 if size == 3 else 1):
+                if not r.u(1):
+                    r.ue()
+                else:
+                    if size > 1:
+                        r.ue()
+                    for _ in range(min(64, 1 << (4 + (size << 1)))):
+                        r.ue()
+    r.u(2)
+    if r.u(1):                                  # pcm
+        r.u(8)
+        r.ue(), r.ue()
+        r.u(1)
+    sets, num = r.ue(), []
+    if sets > 64:
+        raise ValueError("SPS onleesbaar")
+    for i in range(sets):                       # st_ref_pic_set
+        if i and r.u(1):
+            r.u(1)
+            r.ue()
+            n = 0
+            for _ in range(num[i - 1] + 1):
+                used = r.u(1)
+                n += 1 if used else r.u(1)
+            num.append(n)
+        else:
+            neg, pos = r.ue(), r.ue()
+            for _ in range(neg + pos):
+                r.ue()
+                r.u(1)
+            num.append(neg + pos)
+    if r.u(1):                                  # lange-termijnverwijzingen
+        for _ in range(r.ue()):
+            r.u(poc)
+            r.u(1)
+    r.u(2)
+    if not r.u(1):                              # geen VUI
+        return 2
+    if r.u(1) and r.u(8) == 255:
+        r.u(32)
+    if r.u(1):
+        r.u(1)
+    if r.u(1):
+        r.u(4)
+        if r.u(1):
+            r.u(8)
+            t = r.u(8)
+            r.u(8)
+            return t
+    return 2
+
+
+def kind_of(nal):
+    """'pq', 'hlg', 'sdr' of None (niet te lezen)"""
+    try:
+        t = _sps(nal)
+    except (ValueError, IndexError):
+        return None
+    if t in (0, 2, 3) or t > 18:
+        return None                             # niet opgegeven: dan zegt het beeld zelf het straks
+    return "pq" if t == 16 else "hlg" if t == 18 else "sdr"
+
+
+def from_hvcc(cp):
+    """CodecPrivate van mkv/mp4 (hvcC)"""
+    try:
+        i = 23
+        for _ in range(cp[22]):
+            typ, cnt = cp[i] & 63, int.from_bytes(cp[i + 1:i + 3], "big")
+            i += 3
+            for _ in range(cnt):
+                ln = int.from_bytes(cp[i:i + 2], "big")
+                if typ == 33:
+                    return kind_of(cp[i + 2:i + 2 + ln])
+                i += 2 + ln
+    except IndexError:
+        pass
+    return None
+
+
+def from_annexb(es):
+    """losse stream (tv-zender): eerste SPS na een 00 00 01"""
+    i = es.find(b"\0\0\1")
+    while 0 <= i < len(es) - 5:
+        j = es.find(b"\0\0\1", i + 3)
+        if es[i + 3] >> 1 & 63 == 33 and j > 0:
+            return kind_of(es[i + 3:j].rstrip(b"\0"))
+        i = j
+    return None

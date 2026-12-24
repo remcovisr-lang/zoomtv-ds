@@ -325,7 +325,18 @@ def _win_hdr_auto(self, is_hdr):
         playing = not self.video.idle and (self.current is not None or self.vod is not None)
         if time.time() - since > (3 if playing else 5):
             self._sdr_since = min(since, time.time() - (16 if playing else 61))
+    # Noodrem: tijdens dezelfde film/zender na HDR nooit meer terug naar gewoon, dus nooit heen en weer.
+    seq, want, dev = self.player._seq, bool(is_hdr), self._hdr_dev
+    last = getattr(self, "_hdr_last", None)
+    if last and last[0] == seq and last[1] and not want and last[2] == dev and not self.video.idle:
+        if not last[3]:
+            last[3] = True
+            ds_log(f"HDR: beeldtype versprong naar gewoon, HDR blijft aan")
+        return
+    self._hdr_changed = False
     _orig_hdr_auto(self, is_hdr)
+    if self._hdr_changed:
+        self._hdr_last = [seq, want, self._hdr_dev, False]
 
 
 def _on_hdr(self, kind):
@@ -337,6 +348,8 @@ def _on_hdr(self, kind):
             if kind == "sdr":
                 self._sdr_since = time.time() - 16
             _orig_hdr_auto(self, kind != "sdr")
+            if self._hdr_changed:
+                self._hdr_last = [self.player._seq, kind != "sdr", self._hdr_dev, False]
     finally:
         self._hdr_early = False
         self.player._send(["hdr-done", self.player.hdr_on, self._hdr_changed])

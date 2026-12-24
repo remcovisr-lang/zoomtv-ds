@@ -133,3 +133,11 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Superzoom sterkte 0% = gelijkmatig uitrekken (sprong eerst terug naar Normaal met zwarte randen).
 - `dsosd.MessageOsd`: korte meldingen linksboven. ZoomTV's osd() gaat via mpv 'show-text' en was in DS dus onzichtbaar.
 - Tests: tests\superzoomtest.bat (HDR-kop, schuiven, zoommeting), tests\balkentest.bat.
+
+## HDR schakelde steeds aan en uit (24-12-2026, 17:14; opgelost 17:25, nog niet bevestigd door de gebruiker)
+- Oorzaak: wat LAV aan madVR meldt (`_Graph.gamma`) verandert mee met de HDR-stand van Windows: HDR aan -> "gewoon beeld" ->
+  HDR uit -> "HDR" -> ... Viel op doordat de wachttijd van 15 naar 3 s ging.
+- Nu: `hevcinfo.py` leest HDR10/HLG uit de SPS van de video zelf (mkv: CodecPrivate; live: begin van de stream). `_Engine.hdr_kind`
+  geldt dan voor de hele film/zender; ook zonder dat gegeven geldt "eenmaal HDR = HDR". Noodrem in `zoomtv_ds._win_hdr_auto`:
+  binnen dezelfde film nooit van HDR terug naar gewoon.
+- Blue Planet II (testfilm van de gebruiker) heeft geen Colour-gegevens in de mkv-kop, vandaar dat 'vooraf' daar niet werkte.

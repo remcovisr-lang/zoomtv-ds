@@ -101,8 +101,12 @@ class MkvSubs:
             if _uint(f.get(0x83, b"")) == 1 and self.on_hdr:            # beeldspoor: HDR? (Colour > TransferCharacteristics)
                 tr = _uint(dict(_kids(dict(_kids(f.get(0xE0, b""))).get(0x55B0, b""))).get(0x55BA, b"\0"))
                 avc = f.get(0x86, b"").startswith(b"V_MPEG4/ISO/AVC")
-                if tr or avc:                         # anders onbekend: pas te zien als het beeld loopt
-                    self.on_hdr("pq" if tr == 16 else "hlg" if tr == 18 else "sdr")
+                kind = "pq" if tr == 16 else "hlg" if tr == 18 else "sdr" if avc or tr not in (0, 2) else None
+                if kind is None and f.get(0x86, b"").startswith(b"V_MPEGH/ISO/HEVC"):    # niet in de kop: uit het beeld zelf
+                    import hevcinfo
+                    kind = hevcinfo.from_hvcc(f.get(0x63A2, b""))
+                if kind:
+                    self.on_hdr(kind)
             if _uint(f.get(0x83, b"")) != 0x11:
                 continue
             codec = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")

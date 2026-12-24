@@ -856,9 +856,10 @@ class _Engine:
     # ---- HDR van Windows alvast goed zetten, vóór het beeld er is
     def hdr_hint(self, seq, kind):
         """De kop van de film vertelt al of het HDR is: ZoomTV zet Windows om terwijl LAV nog aan het openen is."""
+        self.hdr_kind = "bt.1886" if kind == "sdr" else kind   # uit de stream zelf; geldt voor de hele film/zender
+        self.log(f"DS: beeldtype uit de stream: {kind}")
         if kind == "sdr" and not self.hdr_on:
             return
-        self.hdr_kind = kind if kind != "sdr" else ""      # zekerder dan wat LAV aan madVR meldt
         self._hdr_ev.clear()
         self._hdr_asked = True
         self.send({"hdr": [seq, kind]})
@@ -1049,8 +1050,9 @@ class _Engine:
                 if local is None:
                     raise RuntimeError("overgeslagen" if self.abort() else "geen stream")
                 lv = self.live()
-                if lv is not None and lv.index.kind != "hevc":
-                    self.hdr_hint(seq, "sdr")
+                kind = lv.hdr_kind() if lv is not None else None
+                if kind:
+                    self.hdr_hint(seq, kind)
                 self.g = _Graph(local, self.owner, self.size, self.log, self.renderer, self.zoom, self._hdr_wait)
             except Exception as e:
                 self.log(f"DS: openen mislukt: {e}")
@@ -1177,6 +1179,9 @@ class _Engine:
         vp, fps = None, None
         try:
             w, h = g.video_size()
+            # Wat LAV aan madVR meldt verandert mee met de HDR-stand van Windows (24-12: aan-uit-aan-uit). Eenmaal HDR = HDR.
+            if not self.hdr_kind and g.gamma() in ("pq", "hlg"):
+                self.hdr_kind = g.gamma()
             vp = {"w": w, "h": h, "aspect": w / h, "gamma": self.hdr_kind or g.gamma()} if w and h else None
         except Exception:
             pass
