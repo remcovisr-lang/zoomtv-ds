@@ -75,7 +75,7 @@ ondertitels (mkv-tekst, losse bestanden, OpenSubtitles).
   en stuurt sporen/regels naar het venster-proces (SubStore). Lokale mkv's gaan daarom ook door het doorgeefluik.
 - Getekend door een eigen Qt-laag (make_layer) met ZoomTV's `sub_options()`; los van Superzoom en weergave.
 - Losse bestanden (.srt/.vtt/.ass) en OpenSubtitles via dezelfde "sub-add"; timing en taalkeuze zoals in ZoomTV.
-- Niet: VobSub, tekstsporen in mp4. (PGS vanaf 1.1.0, DVB en teletekst bij live tv vanaf 1.2.0.)
+- Niet: tekstsporen in mp4. (VobSub vanaf 1.2.3, PGS vanaf 1.1.0, DVB en teletekst bij live tv vanaf 1.2.0.)
 - `tests\ondertiteltest.bat` -> `subtest.log`.
 
 ## Live pauzeren/terugspoelen en HDR (24-12-2026)
@@ -226,4 +226,8 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - 1.2.2 uitgegeven 24-12, 22:20. In Linux getest; op de pc nog te bevestigen door de gebruiker.
 - Diagnose gebruiker 22:26: alle 10 keer dat een zender openging (22:04-22:26) "geen ondertitels of teletekst" in de PMT: de provider haalt het eruit, dus
   alleen NOS Teletekst. Voorraad op live 19-27 s, geen "buffer leeg" meer. Bijwerken 1.2.1 -> 1.2.2 zonder vastlopen (1.1.1 hing nog, 22:03).
-- Idee: knop "Zender" in de lezer verbergen als de zender geen teletekst meestuurt.
+
+## 1.2.3 (24-12-2026, 22:40)
+- VobSub (dvd-ondertitels in mkv): `dvdspu.py`, zelfde route als PGS (spoor krijgt `idx` = de .idx-tekst met formaat en kleuren). Beeldpunten van 720x576/480
+  zijn niet vierkant: `dvdspu.shape` rekent met 16:9 of 4:3. Vergeleken met ffmpeg: gelijk. Test: tests/test_vobsub.py.
+- Teletekst: knop "Zender" alleen als er pagina's van de zender zijn; na zappen naar een zender zonder teletekst na 6 s vanzelf NOS.

@@ -129,7 +129,9 @@ class Reader(OsdWindow):
         self.log = log
         self.src, self.page, self.sub, self.typed, self.back = "", "100", None, "", []
         self.rows, self.fast, self.links, self.note = None, [], [], ""
+        self.had = False
         self.reveal, self.nos, self.busy, self.asked, self.ver, self.hits = False, {}, "", 0.0, -1, []
+        self.empty = 0.0                             # sinds wanneer een (net gekozen) zender geen teletekst geeft
         self.setMouseTracking(True)
         self.got.connect(self._on_nos)
         self.tick_t = QTimer(self, interval=300)
@@ -212,8 +214,8 @@ class Reader(OsdWindow):
             else:
                 n = self.pages.nums()
                 self.rows, self.fast = None, []
-                self.note = (f"Pagina {self.page} is nog niet langsgekomen" if n else
-                             "Deze zender geeft geen teletekst door.\nKlik op NOS voor NOS Teletekst via internet.")
+                self.note = f"Pagina {self.page} is nog niet langsgekomen" if n else "Wachten op teletekst van deze zender…"
+                self.empty = self.empty if n == [] and self.empty else 0 if n else time.time()
         else:
             hit = self.nos.get(self.page)
             if hit:
@@ -275,6 +277,11 @@ class Reader(OsdWindow):
             self.update()
         if self.src == "zender" and self.ver != self.pages.ver:
             self.load()
+        elif self.src == "zender" and self.empty and time.time() - self.empty > 6:
+            self.empty = 0.0                         # gezapt naar een zender zonder teletekst
+            self.set_source("nos")
+        elif self.src == "nos" and bool(self.pages.nums()) != self.had:
+            self.update()                            # knop 'Zender' erbij of weg
         elif self.src == "nos" and self.rows and self.page in self.nos and time.time() - self.nos[self.page][0] > 45:
             self._fetch(self.page)
 
@@ -392,7 +399,7 @@ class Reader(OsdWindow):
 
     def _bar(self, p):
         """Balk bovenaan: paginanummer, subpagina, bron, doorzichtig, sluiten"""
-        ch, self.hits = self.ch, []
+        ch, self.hits, self.had = self.ch, [], bool(self.pages.nums())
         p.setFont(self._font(ch * 0.8))
         fm = QFontMetricsF(p.font())
         num = (self.typed + "---")[:3] if self.typed else self.page.replace("_", "-")
@@ -410,7 +417,7 @@ class Reader(OsdWindow):
                              ("Zender", self.src == "zender", lambda: self.set_source("zender")),
                              ("►", False, lambda: self.substep(1)), ("◄", False, lambda: self.substep(-1)),
                              ("▲", False, lambda: self.step(1)), ("▼", False, lambda: self.step(-1))):
-            if text in "►◄" and not many:
+            if text in "►◄" and not many or text == "Zender" and not self.pages.nums():
                 continue
             w = fm.horizontalAdvance(text) + ch * 0.9
             x -= w

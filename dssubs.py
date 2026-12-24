@@ -75,6 +75,7 @@ SKIP = {0x114D9B74, 0x1C53BB6B, 0x1941A469, 0x1043A770, 0x1254C367, 0xEC, 0xBF} 
 IN_CLUSTER = {0xE7, 0xA3, 0xA0, 0xA7, 0xAB, 0xEC, 0xBF, 0x5854}
 TEXT = {"S_TEXT/UTF8": 0, "S_TEXT/ASCII": 0, "S_TEXT/WEBVTT": 0, "S_TEXT/ASS": 1, "S_TEXT/SSA": 1, "S_ASS": 1, "S_SSA": 1}
 PGS = "S_HDMV/PGS"
+VOBSUB = "S_VOBSUB"
 
 
 class MkvSubs:
@@ -111,7 +112,7 @@ class MkvSubs:
             if _uint(f.get(0x83, b"")) != 0x11:
                 continue
             codec = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")
-            if codec not in TEXT and not (codec == PGS and self.on_image):
+            if codec not in TEXT and not (codec in (PGS, VOBSUB) and self.on_image):
                 img += 1
                 continue
             comp = None
@@ -124,8 +125,17 @@ class MkvSubs:
                 f.get(0x22B59C, b"eng").rstrip(b"\0").decode("ascii", "replace")
             num = _uint(f.get(0xD7, b"\0"))
             self.tracks[num] = (TEXT.get(codec, 2), comp)
-            out.append({"num": num, "lang": lang, "title": f.get(0x536E, b"").rstrip(b"\0").decode("utf-8", "replace"),
-                        "pgs": codec == PGS, "forced": bool(_uint(f.get(0x55AA, b"\0")))})
+            idx = None
+            if codec == VOBSUB:
+                idx = f.get(0x63A2, b"")
+                if comp and comp[0] == 0 and idx[:1] == b"x":
+                    try:
+                        idx = zlib.decompress(idx)
+                    except zlib.error:
+                        pass
+                idx = idx.decode("latin-1")
+            out.append({"num": num, "idx": idx, "lang": lang, "title": f.get(0x536E, b"").rstrip(b"\0").decode("utf-8", "replace"),
+                        "pgs": codec in (PGS, VOBSUB), "forced": bool(_uint(f.get(0x55AA, b"\0")))})
         self.log(f"DS: ondertitels in de film: {sum(not t['pgs'] for t in out)} met tekst, "
                  f"{sum(t['pgs'] for t in out)} als plaatje, {img} andere (niet ondersteund)")
         self.on_tracks(out)
@@ -318,7 +328,9 @@ class SubStore:
                 tid = self._add(t["lang"], title, t["num"], False)
                 if t.get("pgs"):
                     import dspgs
-                    self.pgs[tid] = dspgs.Track()
+                    if t.get("idx") is not None:
+                        import dvdspu
+                    self.pgs[tid] = dspgs.Track() if t.get("idx") is None else dvdspu.Track(t["idx"])
                 if t.get("live"):
                     self.live[tid] = LiveTrack()
                     self.tracks[-1].update(codec="teletext" if t["live"] == "text" else "dvb_subtitle", kind=t["live"], hoh=t.get("hoh"))
@@ -535,7 +547,8 @@ def make_layer(main):
             vp = pl.cached("video-params")[1] or {}
             va = vp.get("aspect") or 16 / 9
             if len(img) > 4:                             # tv: 720x576 is uitgerekt naar 16:9
-                k = cw / va / ch
+                import dvdspu
+                k = dvdspu.shape(cw, ch, va) if img[4] == "dvd" else cw / va / ch
                 objs, ch = [(x, y * k, w, h * k, *o) for x, y, w, h, *o in objs], ch * k
             rect = dsengine.zoom_rect(W, H, va, {**pl._zoom, "video-zoom": 0.0})
             size = max(0.6, min(1.7, float(o["sub-font-size"]) / 38))
