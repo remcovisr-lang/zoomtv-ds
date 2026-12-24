@@ -253,10 +253,16 @@ class _Graph:
                 raise StopIteration                     # EVR tekent in ons eigen kindvenster
             self.vw = g.QueryInterface(q.IVideoWindow)
             self.vw.Owner = owner
-            self.vw.WindowStyle = WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
-            self.vw.MessageDrain = owner
+            for k, v in (("WindowStyle", WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN), ("MessageDrain", owner)):
+                try:
+                    setattr(self.vw, k, v)
+                except Exception:
+                    pass                                # MPC Video Renderer kent deze twee niet
             self.place(*size)
-            self.vw.Visible = -1
+            try:
+                self.vw.Visible = -1
+            except Exception:
+                pass
         except StopIteration:
             self.place(*size)
         except Exception as e:
@@ -290,7 +296,11 @@ class _Graph:
             sz = (ctypes.c_long * 2)()
             self.evr.GetNativeVideoSize(sz, None)
             return int(sz[0]), int(sz[1])
-        return int(self.bv.SourceWidth), int(self.bv.SourceHeight)
+        try:
+            return int(self.bv.SourceWidth), int(self.bv.SourceHeight)
+        except Exception:
+            w, h = self.bv.GetVideoSize()
+            return int(w), int(h)
 
     def diag(self, when):
         """Waar staat het madVR-venster? (voor 'geen beeld'-gevallen)"""
@@ -365,9 +375,16 @@ class _Graph:
             return
         if self.vw is not None:
             try:
-                self.vw.SetWindowPosition(int(x), int(y), max(1, int(w)), max(1, int(h)))
-            except Exception:
-                pass
+                w, h = max(1, int(w)), max(1, int(h))
+                self.vw.SetWindowPosition(int(x), int(y), w, h)
+                if self.renderer == "mpcvr":            # die wil ook weten waar het beeld in het venster komt
+                    vw, vh = self.video_size()
+                    k = min(w / vw, h / vh)
+                    dw, dh = round(vw * k), round(vh * k)
+                    self.bv.SetDestinationPosition((w - dw) // 2, (h - dh) // 2, dw, dh)
+            except Exception as e:
+                if self.renderer == "mpcvr":
+                    self.log(f"DS: MPC Video Renderer plaatsen: {e}")
 
     def close(self):
         for fn in (lambda: self.mc.Stop(), lambda: setattr(self.vw, "Visible", 0),
@@ -478,6 +495,8 @@ class _Engine:
                     self.do(["load", *self._cur])
                     if pos:
                         self.cmd(("seek", str(pos), "absolute"))
+        elif kind == "gap":
+            self.relay.gap = float(job[1])
         elif kind == "place":
             self.size = tuple(job[1:5])
             if self.g is not None:

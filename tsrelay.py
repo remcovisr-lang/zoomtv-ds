@@ -122,11 +122,23 @@ class TsStart:
             self.no_video = True
 
 
-def _open(url, ua, rng=None, timeout=20):
+class _Hops(urllib.request.HTTPRedirectHandler):
+    """Onthoudt hoe lang elke doorverwijzing duurde (voor het logboek)."""
+
+    def __init__(self):
+        self.t = []
+
+    def redirect_request(self, *a):
+        self.t.append(time.time())
+        return super().redirect_request(*a)
+
+
+def _open(url, ua, rng=None, timeout=20, hops=None):
     h = {"User-Agent": ua, "Accept": "*/*", "Connection": "close"}
     if rng:
         h["Range"] = rng
-    return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout)
+    op = urllib.request.build_opener(*([hops] if hops else []))
+    return op.open(urllib.request.Request(url, headers=h), timeout=timeout)
 
 
 def _kill(resp):
@@ -168,11 +180,15 @@ class Live:
     def _run(self):
         t0 = time.time()
         try:
-            r = _open(self.url, self.ua)
+            hops = _Hops()
+            r = _open(self.url, self.ua, hops=hops)
             self.resp = r
             if self.closed:
                 return
             t_conn = time.time() - t0
+            if t_conn > 2:
+                self.log("DS: trage provider; doorverwezen na " + (", ".join(f"{t - t0:.1f}" for t in hops.t) or "-")
+                         + f" s, antwoord na {t_conn:.1f} s")
             start, t_data, got = TsStart(), None, 0
             while not self.closed:
                 d = r.read1(65536)
@@ -299,6 +315,8 @@ class Film:
 
 
 class Relay:
+    gap = 0.0                            # rust tussen de oude en de nieuwe verbinding (s)
+
     def __init__(self, log):
         self.log, self.item, self.n = log, None, 0
         relay = self
@@ -328,12 +346,16 @@ class Relay:
         it, self.item = self.item, None
         if it is not None:
             it.close()
+            self.closed_at = time.time()
 
     def open(self, url, ua, abort=lambda: False):
         """-> (adres voor LAV of None bij mislukt/afgebroken, zit er beeld in?)"""
         self.close()
         if not re.match(r"https?://", url, re.I):
             return url, True
+        rest = self.gap - (time.time() - getattr(self, "closed_at", 0))
+        if rest > 0:
+            time.sleep(rest)
         self.n += 1
         port = self.srv.server_address[1]
         path = url.split("?")[0].lower()

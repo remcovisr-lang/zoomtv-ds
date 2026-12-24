@@ -38,7 +38,11 @@ def main():
     films = [u for u in s.get("vod_pos", {}) if u.startswith("http")][:2]
     tv = os.path.join(HERE, "testvideo.mp4")
     jobs = [(f"testvideo {r}", tv, r) for r in dsengine.RENDERERS]
-    jobs += [(f"zender {n + 1} ronde {k}", u, "madvr") for k in (1, 2, 3) for n, u in enumerate(hist)]
+    if "pauze" in sys.argv:             # helpt het om de provider even rust te geven tussen twee zenders?
+        jobs += [(f"zender {n + 1} gap {g}", u, "madvr") for k in (1, 2) for g in (0.0, 0.7, 1.5) for n, u in
+                 enumerate(hist[:4])]
+    else:
+        jobs += [(f"zender {n + 1} ronde {k}", u, "madvr") for k in (1, 2) for n, u in enumerate(hist)]
     jobs += [(f"zender 1 {r}", u, r) for r in ("mpcvr", "evr") for u in hist[:1]]
     jobs += [(f"film {n + 1}", u, "madvr") for n, u in enumerate(films)]
     log(f"{len(hist)} zenders, {len(films)} films")
@@ -58,6 +62,9 @@ def main():
             return
         name, url, r = jobs[st["i"]]
         log(f"--- {name}")
+        p.command("stop")
+        gap = 0.0 if "gap" not in name else float(name.split("gap ")[1].split()[0])
+        p._send(["gap", gap])
         p.set_renderer(r)
         st.update(t=time.time(), first=None, grab=None)
         p.play(url)
