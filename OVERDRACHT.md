@@ -121,7 +121,7 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Beeldtype niet in de kop (mp4, live hevc): oude weg (suspend/resume), maar resume na 0,7 s en `tsrelay.Film._again` geeft de
   al opgehaalde stukjes uit het geheugen (geen 5-6 vragen van 0,4 s).
 - Terug naar gewoon beeld: na 3 s (was 15), na stoppen 5 s (was 60; ZoomTV zelf doet het na stoppen eigenlijk nooit).
-- Nog te bevestigen op de pc: echte Windows-omschakeling vooraf (directshow.log: "HDR van Windows aan ... (vooraf)") en zwarte
+- Nog te bevestigen op de pc: zwarte
   balken bij HDR met madVR (grijper gaf bij hdr10-testfilm 0x80004005; `grab_how` probeert nu meer manieren).
 
 ## Superzoom schuiven en korte meldingen (24-12-2026, 17:10; op de pc gemeten)
@@ -134,10 +134,15 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - `dsosd.MessageOsd`: korte meldingen linksboven. ZoomTV's osd() gaat via mpv 'show-text' en was in DS dus onzichtbaar.
 - Tests: tests\superzoomtest.bat (HDR-kop, schuiven, zoommeting), tests\balkentest.bat.
 
-## HDR schakelde steeds aan en uit (24-12-2026, 17:14; opgelost 17:25, nog niet bevestigd door de gebruiker)
+## HDR schakelde steeds aan en uit (24-12-2026, 17:14; opgelost 17:25, bevestigd 17:29: omschakelen 0,3 s, vooraf, 1x)
 - Oorzaak: wat LAV aan madVR meldt (`_Graph.gamma`) verandert mee met de HDR-stand van Windows: HDR aan -> "gewoon beeld" ->
   HDR uit -> "HDR" -> ... Viel op doordat de wachttijd van 15 naar 3 s ging.
 - Nu: `hevcinfo.py` leest HDR10/HLG uit de SPS van de video zelf (mkv: CodecPrivate; live: begin van de stream). `_Engine.hdr_kind`
   geldt dan voor de hele film/zender; ook zonder dat gegeven geldt "eenmaal HDR = HDR". Noodrem in `zoomtv_ds._win_hdr_auto`:
   binnen dezelfde film nooit van HDR terug naar gewoon.
 - Blue Planet II (testfilm van de gebruiker) heeft geen Colour-gegevens in de mkv-kop, vandaar dat 'vooraf' daar niet werkte.
+
+## Eerstvolgende punten
+- Zwarte balken bij HDR-films met madVR controleren (directshow.log: "zwarte balken ...").
+- Beeld-in-beeld; installer met eigen AppId en map (nooit die van ZoomTV overschrijven).
+- Beeld-ondertitels (PGS/DVB), teletekst. DNS duurt soms 11 s (PrivadoVPN? niet bewezen).
