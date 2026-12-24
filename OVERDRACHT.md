@@ -39,6 +39,20 @@ ZoomTV zelf blijft gewoon bestaan en wordt los onderhouden (repo `remcovisr-lang
 - 24-12-2026: eerste versie van de echte app (stap 1). Op Linux getest met een nagebootste speler (zappen, pauze,
   menu, film, zoeken, stoppen: geen fouten). Nog NIET op de pc getest met echte DirectShow.
 
+## Openstaand probleem (24-12-2026, eind van de middag): live zenders openen onbetrouwbaar
+- Werkt: beeld + geluid, zappen, geen vastlopers meer (sinds het aparte speler-proces), films starten.
+- Probleem: LAV Splitter Source vindt bij live zenders vaak ALLEEN het audiospoor (log: `uitgangen: Audio=ja`),
+  ook na opnieuw openen. Dezelfde zender gaat de ene keer goed, de andere keer niet. Openen duurt vaak precies
+  ~11,5 s (een time-out ergens?) of 0,2-0,5 s. Met mpv (ZoomTV) hebben deze zenders dit probleem niet.
+- Geprobeerd zonder effect: registerwaarde HKCU\Software\LAV\Splitter\NetworkStreamAnalysisDuration = 5000
+  (open blijft 0,4 s: de naam klopt waarschijnlijk niet, of LAV gebruikt hem hier niet). Opnieuw openen (1x).
+- Ideeën voor de volgende sessie: (1) LAV Splitter via zijn eigen interface (ILAVFSettings) instellen i.p.v. het
+  register; (2) de stream zelf openen (een klein lokaal doorgeefluik in Python dat vanaf de eerste PAT/PMT +
+  keyframe doorgeeft, of ffmpeg-remux naar een lokale pipe) en LAV vanaf localhost laten lezen; (3) testen of
+  MPC-HC (interne LAV) dezelfde zender wel betrouwbaar opent; (4) de 11,5 s uitzoeken (HTTP-redirect? keep-alive?).
+- Ctrl+J (madVR-gegevens) gaat nu via focus + keybd_event naar madVR; door de gebruiker nog niet bevestigd.
+- Diagnose in directshow.log: 'na openen' / '3 s na start' geeft positie/grootte van het madVR-venster (die klopte).
+
 ## Plan
 1. Basis (nu): zenders, zappen, gids, films/series, pauze, volume, sporen, volledig beeld met OSD over madVR.
    Let op: madVR's exclusieve modus uitzetten als de OSD verdwijnt in volledig beeld.
