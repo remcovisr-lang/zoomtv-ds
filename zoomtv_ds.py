@@ -199,7 +199,7 @@ def _start_autocrop(self, gen, tries=0):
     if b == "fout":
         self.osd("Zwarte balken zoeken lukt niet met deze beeldweergave", 4000)
     else:
-        self.osd("Zwarte balken weggesneden" if b and max(b) > 0.01 else "Geen zwarte balken gevonden")
+        self.osd("Zwarte balken weggesneden" if b and max(b) > 0.01 else "Nog geen zwarte balken gezien, ik blijf kijken")
 
 
 M.start_autocrop = _start_autocrop

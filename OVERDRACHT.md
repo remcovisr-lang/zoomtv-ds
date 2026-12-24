@@ -121,8 +121,7 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Beeldtype niet in de kop (mp4, live hevc): oude weg (suspend/resume), maar resume na 0,7 s en `tsrelay.Film._again` geeft de
   al opgehaalde stukjes uit het geheugen (geen 5-6 vragen van 0,4 s).
 - Terug naar gewoon beeld: na 3 s (was 15), na stoppen 5 s (was 60; ZoomTV zelf doet het na stoppen eigenlijk nooit).
-- Nog te bevestigen op de pc: zwarte
-  balken bij HDR met madVR (grijper gaf bij hdr10-testfilm 0x80004005; `grab_how` probeert nu meer manieren).
+- Beeldgrijper werkt ook bij HDR (17:32 bevestigd; eerste poging vlak na openen mislukt soms, onschuldig).
 
 ## Superzoom schuiven en korte meldingen (24-12-2026, 17:10; op de pc gemeten)
 - madVR flitste bij elke stap (shader weghalen + 35-90 ms vertalen + terugzetten): 26 sprongen van ca. 60 px in 5 s. Nu zit de
@@ -143,6 +142,8 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Blue Planet II (testfilm van de gebruiker) heeft geen Colour-gegevens in de mkv-kop, vandaar dat 'vooraf' daar niet werkte.
 
 ## Eerstvolgende punten
-- Zwarte balken bij HDR-films met madVR controleren (directshow.log: "zwarte balken ...").
+- Zwarte balken: 17:33 werden donkere beelden/logo's voor balken aangezien (20% weggesneden). Nu `find_bars` + `BarWatch`:
+  alleen symmetrisch, direct ernaast breed beeld, twee keer gezien, max 14%/19%; alle drie de kleuren tellen. 12 nagemaakte
+  gevallen goed op Linux; gebruiker moet het nog bevestigen.
 - Beeld-in-beeld; installer met eigen AppId en map (nooit die van ZoomTV overschrijven).
 - Beeld-ondertitels (PGS/DVB), teletekst. DNS duurt soms 11 s (PrivadoVPN? niet bewezen).

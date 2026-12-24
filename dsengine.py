@@ -322,26 +322,67 @@ def zoom_rect(w, h, va, z):
 
 
 def find_bars(data, w, h, bpp, stride):
-    """Zwarte balken in een plaatje: (links, boven, rechts, onder) als deel van het beeld; None = te donker om te zeggen."""
+    """Eén plaatje bekijken: (staand, liggend), elk (hoogstens zo groot is de balk, zeker?), als deel van het beeld.
+    None = te donker. 'Zeker' = aan beide kanten even groot en er begint meteen over een flinke breedte beeld;
+    een logo of donkere filmscène haalt dat niet."""
     px = bpp // 8
 
-    def dark(line):
-        return sum(v > 28 for v in line) <= len(line) * 0.02
+    def lit(a, b, st):                           # blauw, groen en rood: een diepblauwe zee is geen zwarte balk
+        ch = [data[a + i:b:st] for i in range(3)]
+        return sum(x > 28 or y > 28 or z > 28 for x, y, z in zip(*ch)) / max(1, len(ch[2]))
     step = max(1, w // 240) * px
-    rows = [dark(data[y * stride + 1:y * stride + w * px:step]) for y in range(h)]
-    top = next((i for i, d in enumerate(rows) if not d), h)
-    bot = next((i for i, d in enumerate(reversed(rows)) if not d), h)
-    if top + bot > h * 0.6:
+
+    def row(y):
+        return lit(y * stride, y * stride + w * px, step)
+    rows = [row(y) for y in range(h)]
+    top = next((i for i, d in enumerate(rows) if d > 0.02), h)
+    bot = next((i for i, d in enumerate(reversed(rows)) if d > 0.02), h)
+    if top + bot > h * 0.75:
         return None
     rstep = max(1, (h - top - bot) // 180) * stride
 
     def col(x):
-        return dark(data[top * stride + x * px + 1:(h - bot) * stride:rstep])
-    left = next((x for x in range(w) if not col(x)), w)
-    right = next((x for x in range(w) if not col(w - 1 - x)), w)
-    if left + right > w * 0.6:
+        return lit(top * stride + x * px, (h - bot) * stride, rstep)
+    left = next((x for x in range(w) if col(x) > 0.02), w)
+    right = next((x for x in range(w) if col(w - 1 - x) > 0.02), w)
+    if left + right > w * 0.75:
         return None
-    return tuple(0.0 if v < 0.01 else round(v, 4) for v in (left / w, top / h, right / w, bot / h))
+
+    def side(m, n, size, far, at):
+        near = max(3, size // 100)
+        busy = min(max(at(m + i) for i in range(near)), max(at(size - 1 - n - i) for i in range(near)))
+        return min(m, n) / size, abs(m - n) <= size * 0.012 and min(m, n) <= size * far and busy >= 0.3
+    return side(left, right, w, 0.14, col), side(top, bot, h, 0.19, lambda y: rows[y])
+
+
+class BarWatch:
+    """Onthoudt wat find_bars achter elkaar vindt. Weghalen: pas als dezelfde balk twee keer zeker gezien is en intussen
+    niet tegengesproken. Terug naar het hele beeld: meteen zodra er beeld in de 'balk' staat (reclame, 16:9-stuk)."""
+
+    def __init__(self):
+        self.now, self.seen = [0.0, 0.0], [[], []]
+        self.n = 0                              # aantal bruikbare plaatjes
+
+    def feed(self, found):
+        """-> True als de uitsnede verandert"""
+        if found is None:
+            return False
+        self.n += 1
+        old = list(self.now)
+        for k, (most, sure) in enumerate(found):
+            self.seen[k] = [v for v in self.seen[k] if v <= most + 0.006]
+            if self.now[k] > most + 0.006:
+                self.now[k] = 0.0
+            if sure and most >= 0.01:
+                self.seen[k] = (self.seen[k] + [most])[-4:]
+                same = [v for v in self.seen[k] if abs(v - most) <= 0.006]
+                if len(same) >= 2 and most > self.now[k] + 0.006:
+                    self.now[k] = round(max(same), 4)
+        return self.now != old
+
+    def bars(self):
+        x, y = self.now
+        return (x, y, x, y)
 
 
 class _Graph:
@@ -564,8 +605,7 @@ class _Graph:
         if im is None:
             raise RuntimeError("beeld opvragen lukt niet")
         data, w, h, bpp, stride = im
-        b = find_bars(data, w, abs(h), bpp, stride)
-        return b if b is None or h < 0 else (b[0], b[3], b[2], b[1])      # h > 0: plaatje staat op de kop
+        return find_bars(data, w, abs(h), bpp, stride)       # op de kop of niet maakt niet uit: links/rechts en boven/onder gelijk
 
     def aspect(self):
         """Beeldverhouding zoals bedoeld (SD-zenders hebben geen vierkante pixels)."""
@@ -808,7 +848,7 @@ class _Engine:
         self.zoom = dict(ZOOM0)
         self._local = None
         self.rec, self.rec_path, self.rec_url, self._cur = None, "", None, (None,)     # opname: tsrelay.Writer, bestand, zender
-        self._bars, self._bars_t, self._bars_n = [], 0.0, 0
+        self._bars, self._bars_t, self._bars_n = BarWatch(), 0.0, 0
         self.hdr_kind = ""
         self.hdr_on, self._hdr_ev, self._hdr_asked, self._hdr_at = False, threading.Event(), False, 0.0
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
@@ -881,7 +921,7 @@ class _Engine:
 
     # ---- zwarte balken
     def _check_bars(self):
-        """Zoomstand 'zwarte balken weghalen': geregeld kijken. Beeld groter (reclame) = meteen, kleiner = na 3 keer."""
+        """Zoomstand 'zwarte balken weghalen': geregeld kijken. Zie BarWatch."""
         now = time.time()
         if self.zoom.get("mode") != BARS_MODE or self.state.get("pause") or now < self._bars_t or self.g is None:
             return
@@ -893,26 +933,24 @@ class _Engine:
         except Exception as e:
             self._bars_n += 1
             self._bars_t = now + (1.5 if self._bars_n < 5 else 30)
-            if self._bars_n in (1, 5):
+            if self._bars_n == 5:                    # net na het openen lukt het soms nog niet
                 self.log(f"DS: zwarte balken (poging {self._bars_n}): {e}")
             if self._bars_n >= 5:
                 self.set(**{"ds-bars": "fout"})
             return
         took = time.perf_counter() - t
-        self._bars_t = now + (1.0 if len(self._bars) < 2 else max(3.0, took * 20))
-        if b is None:
-            return
-        self._bars = (self._bars + [b])[-3:]
-        new = tuple(min(x[i] for x in self._bars) for i in range(4))
-        old = self.zoom.get("bars")
-        if (len(self._bars) == 3 or old) and (old is None or max(abs(x - y) for x, y in zip(new, old)) > 0.006):
+        self._bars_t = now + (1.0 if self._bars.n < 4 else max(3.0, took * 20))
+        if self._bars.feed(b):
+            new = self._bars.bars()
             self.zoom["bars"] = new
             self.g.set_zoom(self.zoom)
-            self.log(f"DS: zwarte balken {new}, kijken duurde {took * 1000:.0f} ms")
-            self.set(**{"ds-bars": list(new)})
+            self.log(f"DS: zwarte balken links/rechts {new[0] * 100:.1f}%, boven/onder {new[1] * 100:.1f}%, "
+                     f"kijken duurde {took * 1000:.0f} ms")
+        if self._bars.n >= 4 or any(self._bars.now):
+            self.set(**{"ds-bars": list(self._bars.bars())})
 
     def _reset_bars(self):
-        self._bars, self._bars_t, self._bars_n = [], time.time() + 0.7, 0
+        self._bars, self._bars_t, self._bars_n = BarWatch(), time.time() + 1.0, 0
         self.zoom.pop("bars", None)
         self.set(**{"ds-bars": None})
 
