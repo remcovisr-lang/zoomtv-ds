@@ -220,6 +220,7 @@ def _com():
 
 
 ZOOM0 = {"mode": 0, "strength": 30, "crop": 5, "video-zoom": 0.0, "video-pan-x": 0.0, "video-pan-y": 0.0}
+BARS_MODE = 5                       # zoomstand "zwarte balken weghalen"
 
 # Superzoom: zelfde formule en zelfde scherpe (Catmull-Rom) bemonstering als de mpv-shader van ZoomTV.
 _SZ_BODY = """
@@ -281,9 +282,41 @@ def zoom_rect(w, h, va, z):
         cover = max(w / va, h)
         rh = {2: cover, 3: (fit + cover) / 2}.get(mode, fit)
         rw = rh * va
+    if mode == BARS_MODE and z.get("bars"):      # het stuk zonder balken precies passend maken
+        l, t, r, b = z["bars"]
+        aw, ah = 1 - l - r, 1 - t - b
+        va2 = va * aw / ah
+        ph = min(w / va2, h)                     # maat van het stuk zonder balken
+        rw, rh = ph * va2 / aw, ph / ah
+        f = 2.0 ** z["video-zoom"]
+        rw, rh = rw * f, rh * f
+        return (w / 2 - (l + aw / 2) * rw + z["video-pan-x"] * rw, h / 2 - (t + ah / 2) * rh + z["video-pan-y"] * rh, rw, rh)
     f = 2.0 ** z["video-zoom"]
     rw, rh = rw * f, rh * f
     return (w - rw) / 2 + z["video-pan-x"] * rw, (h - rh) / 2 + z["video-pan-y"] * rh, rw, rh
+
+
+def find_bars(data, w, h, bpp, stride):
+    """Zwarte balken in een plaatje: (links, boven, rechts, onder) als deel van het beeld; None = te donker om te zeggen."""
+    px = bpp // 8
+
+    def dark(line):
+        return sum(v > 28 for v in line) <= len(line) * 0.02
+    step = max(1, w // 240) * px
+    rows = [dark(data[y * stride + 1:y * stride + w * px:step]) for y in range(h)]
+    top = next((i for i, d in enumerate(rows) if not d), h)
+    bot = next((i for i, d in enumerate(reversed(rows)) if not d), h)
+    if top + bot > h * 0.6:
+        return None
+    rstep = max(1, (h - top - bot) // 180) * stride
+
+    def col(x):
+        return dark(data[top * stride + x * px + 1:(h - bot) * stride:rstep])
+    left = next((x for x in range(w) if not col(x)), w)
+    right = next((x for x in range(w) if not col(w - 1 - x)), w)
+    if left + right > w * 0.6:
+        return None
+    return tuple(0.0 if v < 0.01 else round(v, 4) for v in (left / w, top / h, right / w, bot / h))
 
 
 class _Graph:
@@ -439,6 +472,45 @@ class _Graph:
             return ""
         tf = ctl >> 27 & 31 if ctl & 0x80 else 0
         return "pq" if tf == 15 else "hlg" if tf in (16, 18) else "bt.1886"
+
+    def grab(self):
+        """Huidig beeld als (bytes, breedte, hoogte, bits, bytes per regel), bovenste regel eerst; None = lukt niet."""
+        X = _com()
+
+        def method(obj, i, *types):
+            vt = ctypes.cast(ctypes.cast(obj, POINTER(c_void_p))[0], POINTER(c_void_p))
+            fn = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, *types)(vt[i])
+            return lambda *a: fn(ctypes.cast(obj, c_void_p), *a)
+        if self.evr is not None:
+            bih, bits, n, ts = (ctypes.c_ubyte * 40)(40), c_void_p(), DWORD(), c_longlong()
+            hr = method(self.evr, 12, c_void_p, c_void_p, c_void_p, c_void_p)(byref(bih), byref(bits), byref(n), byref(ts))
+            if hr < 0 or not bits:
+                return None
+            head, data = bytes(bih), ctypes.string_at(bits, n.value)
+            ctypes.windll.ole32.CoTaskMemFree(bits)
+        else:
+            f, n = method(self.bv, 36, c_void_p, c_void_p), ctypes.c_long(0)          # IBasicVideo::GetCurrentImage
+            if f(byref(n), None) < 0 or n.value < 100:
+                return None
+            buf = ctypes.create_string_buffer(n.value)
+            if f(byref(n), buf) < 0:
+                return None
+            head, data = buf.raw[:40], buf.raw[40:]
+        w, h = int.from_bytes(head[4:8], "little", signed=True), int.from_bytes(head[8:12], "little", signed=True)
+        bpp = int.from_bytes(head[14:16], "little")
+        stride = (w * bpp // 8 + 3) & ~3
+        if w < 32 or abs(h) < 32 or bpp not in (24, 32) or len(data) < stride * abs(h):
+            return None
+        return data, w, h, bpp, stride
+
+    def bars(self):
+        """Zwarte balken in het huidige beeld, zie find_bars."""
+        im = self.grab()
+        if im is None:
+            raise RuntimeError("beeld opvragen lukt niet")
+        data, w, h, bpp, stride = im
+        b = find_bars(data, w, abs(h), bpp, stride)
+        return b if b is None or h < 0 else (b[0], b[3], b[2], b[1])      # h > 0: plaatje staat op de kop
 
     def aspect(self):
         """Beeldverhouding zoals bedoeld (SD-zenders hebben geen vierkante pixels)."""
@@ -655,6 +727,8 @@ class _Engine:
         self.renderer = "madvr"
         self.zoom = dict(ZOOM0)
         self._local = None
+        self.rec, self.rec_path, self.rec_url, self._cur = None, "", None, (None,)     # opname: tsrelay.Writer, bestand, zender
+        self._bars, self._bars_t, self._bars_n = [], 0.0, 0
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
 
     def set(self, **kw):
@@ -665,6 +739,71 @@ class _Engine:
         if diff:
             self._sent.update(diff)
             self.send({"state": diff})
+
+    # ---- opnemen
+    def record(self, path, ago=None):
+        """Opname starten (path) of stoppen (""). ago: zoveel seconden vóór live beginnen; None = vanaf wat je nu ziet."""
+        if self.rec is not None:
+            self.rec.stop()
+        old, self.rec, self.rec_path = self.rec, None, path or ""
+        self.rec_url = None
+        self.set(**{"ds-rec-error": "", "ds-rec-from": None})
+        if path:
+            self._rec_start(ago, old)
+
+    def _rec_start(self, ago=None, after=None):
+        lv = self.relay.item
+        if self.g is None or lv is None:
+            return                                   # begint zodra de zender open is
+        url, self.rec_url = self.rec_url, self._cur[0]
+        if url not in (None, self.rec_url):          # er is iets anders gestart: nooit twee zenders in één opname
+            self.rec, self.rec_path = None, ""
+            self.set(**{"ds-rec-error": "er werd iets anders gestart"})
+            return
+        t, r = None, lv.range() if hasattr(lv, "range") else None
+        if r is not None:
+            now = self.state.get("time-pos")
+            t = max(r[0], r[1] - ago if ago is not None else r[1] if now is None else now)
+        self.rec = lv.record(self.rec_path, t, after) if hasattr(lv, "record") else None
+        if self.rec is None:
+            self.set(**{"ds-rec-error": "deze zender kan niet via de speler worden opgenomen (geen gewone tv-stream)"})
+        else:
+            self.set(**{"ds-rec-from": round(r[1] - t, 1) if r else 0.0})
+            self.log(f"DS: opname gestart, {r[1] - t if r else 0:.0f} s terug")
+
+    # ---- zwarte balken
+    def _check_bars(self):
+        """Zoomstand 'zwarte balken weghalen': geregeld kijken. Beeld groter (reclame) = meteen, kleiner = na 3 keer."""
+        now = time.time()
+        if self.zoom.get("mode") != BARS_MODE or self.state.get("pause") or now < self._bars_t or self.g is None:
+            return
+        t = time.perf_counter()
+        try:
+            b = self.g.bars()
+        except Exception as e:
+            self._bars_t = now + 30
+            self._bars_n += 1
+            if self._bars_n == 1:
+                self.log(f"DS: zwarte balken: {e}")
+                self.set(**{"ds-bars": "fout"})
+            return
+        took = time.perf_counter() - t
+        self._bars_t = now + max(1.0 if len(self._bars) < 3 else 3.0, took * 30)
+        if b is None:
+            return
+        self._bars = (self._bars + [b])[-3:]
+        new = tuple(min(x[i] for x in self._bars) for i in range(4))
+        old = self.zoom.get("bars")
+        if (len(self._bars) == 3 or old) and (old is None or max(abs(x - y) for x, y in zip(new, old)) > 0.006):
+            self.zoom["bars"] = new
+            self.g.set_zoom(self.zoom)
+            self.log(f"DS: zwarte balken {new}, kijken duurde {took * 1000:.0f} ms")
+            self.set(**{"ds-bars": list(new)})
+
+    def _reset_bars(self):
+        self._bars, self._bars_t, self._bars_n = [], time.time() + 0.7, 0
+        self.zoom.pop("bars", None)
+        self.set(**{"ds-bars": None})
 
     # ---- live: pauzeren en terugspoelen
     def live(self):
@@ -716,6 +855,9 @@ class _Engine:
 
     def close(self):
         self._local, self._suspended = None, False
+        self._reset_bars()
+        if self.rec is not None:
+            self.rec.stop()                          # schrijft zelf nog weg wat er al binnen was
         self.relay.close()               # eerst de provider los (1 verbinding), dan pas de graaf stoppen
         if self.g is not None:
             self.g.close()
@@ -744,7 +886,11 @@ class _Engine:
             self.suspend()
         elif kind == "resume":
             self.resume()
+        elif kind == "record":
+            self.record(*job[1:3])
         elif kind == "zoom":
+            if (job[1].get("mode") == BARS_MODE) != (self.zoom.get("mode") == BARS_MODE):
+                self._reset_bars()
             self.zoom.update(job[1])
             if self.g is not None:
                 self.g.set_zoom(self.zoom)
@@ -798,6 +944,8 @@ class _Engine:
             self.g = None
         self.log(f"DS: totaal {time.time() - t0:.1f} s, weergave {self.g.renderer}")
         self._local = local
+        if self.rec_path:                            # opname loopt door (opnieuw verbonden) of wachtte op de zender
+            self._rec_start(after=self.rec)
         self._started(self.opts.get("pause") in (True, "yes", "True"))
 
     def _started(self, paused):
@@ -952,6 +1100,10 @@ class _Engine:
             pos = g.ms.GetCurrentPosition() / 1e7
         except Exception:
             pos = None
+        self._check_bars()
+        if self.rec is not None and self.rec.error:
+            self.set(**{"ds-rec-error": self.rec.error})
+            self.rec, self.rec_path = None, ""
         dur, lv = None, self.live()
         if lv is not None:
             r = lv.range()
@@ -1075,7 +1227,10 @@ def host_main(owner):
                 if not job or i != last.get(job[0], i) or (jumps and i in jumps[:-1]):
                     continue
                 if job[0] == "quit":
+                    rec = eng.rec
                     eng.close()
+                    if rec is not None:
+                        rec.join(20)                  # laatste stuk van de opname nog wegschrijven
                     return
                 if job[0] == "load" and i != loads[-1]:
                     continue
@@ -1107,7 +1262,8 @@ class DSPlayer:
                        "core-idle": True, "eof-reached": False, "current-vo": "madVR", "current-ao": "DirectSound",
                        "hwdec-current": "LAV", "track-list": [], "vid": None, "aid": None, "sid": None,
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
-        self._opts = {}
+        self._opts, self._recorded = {}, False
+        self.rec_ago = 0.0                          # opname: zoveel s vóór live beginnen (None = vanaf wat je ziet)
         self._lock = threading.Lock()
         self._wlock = threading.Lock()
         self._proc = None
@@ -1152,6 +1308,8 @@ class DSPlayer:
             self._send(["set", k, self._cache.get(k)])
         self._send(["renderer", self._renderer])
         self._send(["zoom", self._zoom])
+        if self._opts.get("stream-record"):          # speler was gecrasht tijdens een opname: verder in hetzelfde bestand
+            self._send(["record", self._opts["stream-record"], 0])
 
     def _reader(self, proc):
         for line in proc.stdout:
@@ -1245,7 +1403,7 @@ class DSPlayer:
         except Exception:
             pass
         try:
-            p.wait(5)
+            p.wait(25 if self._recorded else 5)
         except Exception:
             p.kill()
 
@@ -1259,6 +1417,14 @@ class DSPlayer:
         """Servernaam vast opzoeken, zodat de eerste zender meteen opent."""
         if url:
             self._send(["warm", url if "://" in url else "http://" + url])
+
+    def record(self, path, ago=None):
+        """Opnemen wat er speelt (uit de live-buffer); path "" = stoppen."""
+        self._opts["stream-record"] = path
+        self._recorded = self._recorded or bool(path)
+        with self._lock:
+            self._cache["ds-rec-error"] = ""
+        self._send(["record", path, ago])
 
     def switch_hdr(self, fn):
         """fn() (Windows-HDR omzetten) uitvoeren terwijl madVR het scherm even heeft losgelaten."""
@@ -1335,6 +1501,9 @@ class DSPlayer:
 
     def __setitem__(self, name, value):
         self._opts[name] = value
+        if name == "stream-record":
+            self.record(value, self.rec_ago)
+            return
         if name == "sid":
             self.subs.choose(value)
             return

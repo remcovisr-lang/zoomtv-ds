@@ -156,7 +156,80 @@ def _reset_manual(self):
 M.reset_manual = _reset_manual
 M.update_superzoom = _update_superzoom
 M.set_zoom = _set_zoom
-M.start_autocrop = lambda self, gen: self.osd("Zwarte balken weghalen zit (nog) niet in ZoomTV DS", 3000)
+
+
+def _start_autocrop(self, gen, tries=0):
+    """Zwarte balken: de speler kijkt zelf geregeld (dsengine._check_bars); hier alleen melden wat hij vond."""
+    if gen != self.crop_gen or not self.player:
+        return
+    b = self.prop("ds-bars")
+    if b is None and tries < 8:
+        return QTimer.singleShot(1000, lambda: _start_autocrop(self, gen, tries + 1))
+    if b == "fout":
+        self.osd("Zwarte balken zoeken lukt niet met deze beeldweergave", 4000)
+    else:
+        self.osd("Zwarte balken weggesneden" if b and max(b) > 0.01 else "Geen zwarte balken gevonden")
+
+
+M.start_autocrop = _start_autocrop
+
+# ---- opnemen: de speler schrijft rechtstreeks uit de live-buffer (dsengine.record), dus ook wat al voorbij is
+M._next_record_part = _nothing                      # opnieuw verbonden: gewoon verder in hetzelfde bestand
+_orig_record_now, _orig_record_programme = M.record_now, M.record_programme
+_orig_tick, _orig_stop_playback = M.scheduler_tick, M.stop_playback
+
+
+def _with_ago(self, ago, fn):
+    self.player.rec_ago = ago
+    try:
+        return fn()
+    finally:
+        self.player.rec_ago = 0.0
+        if self.live_rec and ago != 0.0:
+            QTimer.singleShot(1500, lambda: _tell_from(self))
+
+
+def _tell_from(self):
+    back = self.prop("ds-rec-from") or 0
+    if self.live_rec and back > 20:
+        self.osd(f"● Opname begint {back / 60:.0f} min terug" if back >= 90 else f"● Opname begint {back:.0f} s terug", 4000)
+
+
+def _record_now(self):
+    """O: opnemen vanaf het beeld dat je nu ziet, ook als je achterloopt op live."""
+    if self.player:
+        _with_ago(self, None, lambda: _orig_record_now(self))
+
+
+def _record_programme(self, i, prog):
+    """Programma dat al bezig is: ook het begin erbij, voor zover dat nog in de live-buffer zit."""
+    ago = 0.0
+    if self.current == i and self.want_play and self.vod is None:
+        ago = max(0.0, time.time() - prog[0].timestamp() + 60 * int(self.s["pad_before"]))
+    return _with_ago(self, ago, lambda: _orig_record_programme(self, i, prog))
+
+
+def _scheduler_tick(self):
+    err = self.prop("ds-rec-error") if self.live_rec and self.player else ""
+    rec = self._rec(self.live_rec) if err else None
+    if rec is not None:
+        rec["error"] = err
+        self.stop_recording(rec, "mislukt")
+        self.osd(f"Opname gestopt: {err}", 6000)
+    _orig_tick(self)
+
+
+def _stop_playback(self):
+    """Stoppen met kijken verbreekt de verbinding: een opname via de speler netjes afronden."""
+    if self.vod is None and self.live_rec:
+        rec = self._rec(self.live_rec)
+        if rec is not None:
+            self.stop_recording(rec, "gestopt")
+    _orig_stop_playback(self)
+
+
+M.record_now, M.record_programme = _record_now, _record_programme
+M.scheduler_tick, M.stop_playback = _scheduler_tick, _stop_playback
 _orig_menu = M.build_context_menu
 
 

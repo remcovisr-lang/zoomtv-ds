@@ -214,6 +214,51 @@ def _kill(resp):
         pass
 
 
+class Writer(threading.Thread):
+    """Opname: schrijft de live-buffer vanaf een gekozen plek naar een bestand (geen extra verbinding).
+    Plakt achter een bestaand bestand, dus na opnieuw verbinden gaat dezelfde opname gewoon verder."""
+
+    def __init__(self, live, path, off, after=None):
+        super().__init__(daemon=True)
+        self.live, self.path, self.off, self.after = live, path, off, after
+        self.stop_at, self.error = None, ""
+
+    def stop(self):
+        """Nog afmaken tot en met wat er nu binnen is."""
+        with self.live.cond:
+            if self.stop_at is None:
+                self.stop_at = self.live.store.end
+            self.live.cond.notify_all()
+
+    def run(self):
+        lv = self.live
+        try:
+            if self.after is not None:
+                self.after.join()                    # vorige verbinding van dezelfde opname eerst klaar
+            with open(self.path, "ab", buffering=0) as f:
+                f.write(lv.head)
+                while True:
+                    with lv.cond:
+                        while self.stop_at is None and self.off >= lv.store.end and not lv.done:
+                            lv.cond.wait(1)
+                        end = lv.store.end if self.stop_at is None else self.stop_at
+                        if self.off >= end:
+                            break
+                        if self.off < lv.store.start:
+                            ix = lv.index
+                            self.off = ix.off[0] if ix is not None and ix.off else lv.store.start
+                    d = lv.store.read(self.off, min(1 << 20, end - self.off))
+                    if not d:
+                        break
+                    f.write(d)
+                    self.off += len(d)
+        except OSError as e:
+            self.error = "de schijf is vol" if e.errno == 28 else f"schrijven mislukt ({e.strerror or type(e).__name__})"
+            lv.log(f"DS: opname: {self.error}")
+        finally:
+            lv.writer_done(self)
+
+
 class Live:
     """Live zender: haalt de stream op, bewaart hem op schijf (tsstore) en geeft hem door vanaf een gekozen plek."""
 
@@ -227,6 +272,7 @@ class Live:
         self.lag = 0.0                              # achterstand van het beeld op live (s), meldt de speler
         self.play_off, self.play_t = 0, 0.0         # waar de speler begint te lezen
         self.read_off = 0                           # hoever de speler is
+        self.writers = []                           # lopende opnames
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -346,8 +392,8 @@ class Live:
                 if self.mode is None:
                     self.mode = "fout"
                 self.cond.notify_all()
-            if self.closed and self.store is not None:
-                self.store.close()
+            if self.closed:
+                self._drop()
             if self.error and not self.closed:
                 self.log(f"DS: zender ophalen: {self.error} (na {time.time() - t0:.1f} s)")
 
@@ -408,8 +454,35 @@ class Live:
             self.cond.notify_all()
         if self.resp is not None:
             _kill(self.resp)
-        if self.store is not None:
-            self.store.close()
+        for w in list(self.writers):
+            w.stop()
+        self._drop()
+
+    # ---- opnemen
+    def record(self, path, t=None, after=None):
+        """Opnemen vanaf tijd t (None = vanaf nu). -> Writer"""
+        with self.cond:
+            if self.mode != "ts" or self.store is None or self.closed:
+                return None
+            hit = self.index.find(self.index.now if t is None else t) if self.index is not None else None
+            w = Writer(self, path, hit[1] if hit else self.store.start, after)
+            self.writers.append(w)
+        w.start()
+        return w
+
+    def writer_done(self, w):
+        with self.cond:
+            if w in self.writers:
+                self.writers.remove(w)
+        if self.closed:
+            self._drop()
+
+    def _drop(self):
+        """Buffer weggooien, maar pas als een opname het laatste stuk eruit gehaald heeft."""
+        with self.cond:
+            if self.writers or self.store is None:
+                return
+        self.store.close()
 
 
 class _FileResp:

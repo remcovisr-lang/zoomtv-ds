@@ -101,3 +101,15 @@ ondertitels (mkv-tekst, losse bestanden, OpenSubtitles).
 - Bij aanpassingen aan gedeelde code: liever in zoomtv_ds.py/dsengine.py oplossen dan in zoomtv.py.
 - Eerst zelf testen (tests\\*.bat op de pc, vooraf vragen: er komt een venster naar voren), dan pas de gebruiker.
 - Geen extra start*.bat in de hoofdmap: dat maakte start.bat onvindbaar voor de gebruiker.
+
+## Opnemen en zwarte balken (24-12-2026, 17:00; op Linux getest, op de pc nog niet: tests\opnametest.bat)
+- Opnemen: `tsrelay.Writer` schrijft uit de live-buffer naar het .ts-bestand (geen extra verbinding), met PAT/PMT + compleet
+  beeld vooraan. `DSPlayer.record(path, ago)`: ago None = vanaf het beeld dat je ziet (toets O), 0 = vanaf live (geplande
+  opname), anders zoveel s terug (lopend programma: begin zit erbij zolang het in de buffer zit).
+- Opnieuw verbonden (retry): plakt achter hetzelfde bestand, geen '(deel 2)' zoals in ZoomTV. `_next_record_part` doet niets.
+  Andere zender gestart = opname stopt met melding (`ds-rec-error`, gelezen in `_scheduler_tick`).
+- Zappen/afsluiten: de Writer maakt eerst af wat al binnen was; daarna pas gaat de buffer weg.
+- Achtergrondopnames (HttpRecorder) zijn ongewijzigd uit ZoomTV.
+- Zwarte balken (zoomstand 5): `_Engine._check_bars` vraagt elke 3 s het beeld op (IBasicVideo::GetCurrentImage, EVR:
+  IMFVideoDisplayControl), `find_bars` zoekt de randen, `zoom_rect` maakt het beeld zonder balken passend.
+  Groter beeld (reclame) = meteen terug, balken = pas na 3 keer hetzelfde.
