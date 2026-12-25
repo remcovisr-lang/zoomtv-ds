@@ -342,3 +342,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   Bewust NIET op titel: de film uit de melding bleek toch geen HDR (gebruiker 16:26), ZoomTV had het dus goed. In het logboek staat "beeldspoor ..." met wat het bestand opgeeft.
 - Zet de gebruiker HDR zelf aan in Windows terwijl ZoomTV loopt, dan blijft dat vanaf de volgende film staan (`_tell_hdr`).
 - Let op: krijgt madVR van LAV te horen dat het gewoon beeld is, dan rekent madVR het ook zo om. Dat staat dan als "let op" in het logboek.
+- Gebouwd en uitgegeven 25-12-2026 16:33.
