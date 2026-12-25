@@ -253,5 +253,8 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   (tijdstempels). De SampleGrabber zit er alleen tussen als het nodig is; mislukt dat, dan speelt alles door zonder.
   Opdracht `["sound", {...}]`; apparaat of vertraging wijzigen = opnieuw openen op dezelfde plek, de rest gaat zonder onderbreking.
 - Tests: tests/test_geluid.py, op de pc tests\geluidtest.bat -> geluidtest.log.
-- Op de pc (01:26): gelijk volume 20 -> 2 dB verschil, nachtmodus, apparaat kiezen en terugvallen goed; vertraging +0,4 s klopt, -0,4 s gaf -0,32.
-- Gevonden met die test: zappen na een stilgevallen provider duurde 13 s (tot 20): `_kill` wachtte in resp.close() op de leesthread. Nu in een eigen thread.
+- Op de pc (01:26): gelijk volume 20 -> 2 dB verschil, nachtmodus, apparaat kiezen en terugvallen goed; de -0,32 bij "geluid eerder" was een meetfout.
+- Op de pc (01:31, geluidtest_kort.bat, geluid vergeleken met het beeld): 0,00 / +0,40 / -0,40 s. Alles goed.
+- Gevonden met die test: zappen na een stilgevallen provider duurde 13 s (tot 20): `_kill` wachtte in resp.close() op de leesthread. Nu in een eigen thread. Op de pc: 0,4 s.
+- 1.3.0 uitgegeven 25-12, 01:35. Startcontrole gebouwd programma goed, ook "geluid aanpassen".
+- Nog niet door de gebruiker bevestigd: VobSub, balk van het kleine venster, een hele avond zonder haperen, geluidsopties in dagelijks gebruik.
