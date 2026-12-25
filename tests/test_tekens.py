@@ -39,7 +39,7 @@ class Tekens(unittest.TestCase):
     def test_opschonen(self):
         self.assertEqual(S.clean("caf&eacute; &#39;s &#x2019; AT&T R&B; &amp;")[0], "café 's ’ AT&T R&B; &")
         self.assertEqual(S.clean("cafe\u0301\u200b \u202aja\u202c\ufeff")[0], "café ja")
-        self.assertEqual(S.clean("<i>é</i>\r\nà")[0], "\x01é\n\x01à")
+        self.assertEqual(S.clean("<i>é</i>\r\nà")[0], "\x01é\nà")
 
     def test_cursief(self):
         for text, ass, want in (("<i>a</i>\nb", False, "\x01a\nb"), ("<i>a\nb</i>\nc", False, "\x01a\n\x01b\nc"), ("a\n<i>b</i>", False, "a\n\x01b"),

@@ -286,4 +286,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Melding gebruiker 13:03: speciale tekens niet goed. `dssubs.decode()` raadt nu de codering (UTF-8, UTF-16, Windows-tekst naar taal van het spoor, mengsels),
   `repair()` herstelt dubbel omgezette tekst, `clean()` zet HTML-codes om en voegt losse accenten samen. Voorheen: films met Windows-tekst gaven een blokje,
   en één fout teken in een los bestand verpestte alles. Tekenen met WindingFill (gaatjes in ç, ş, Å). Cursief stopt nu bij </i>.
-- Tests: tests/test_tekens.py. Nog te bevestigen door de gebruiker: welk soort ondertitel het was.
+- Tests: tests/test_tekens.py. Gezien bij de serie Blue Planet, ingebouwde ondertitel; nog te bevestigen dat het daar nu goed is.
