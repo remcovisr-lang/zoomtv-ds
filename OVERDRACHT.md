@@ -288,3 +288,13 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   en één fout teken in een los bestand verpestte alles. Tekenen met WindingFill (gaatjes in ç, ş, Å). Cursief stopt nu bij </i>.
 - Tests: tests/test_tekens.py. Gezien bij de serie Blue Planet, ingebouwde ondertitel; nog te bevestigen dat het daar nu goed is.
 - 1.4.2 uitgegeven 25-12, 13:10. Startcontrole goed.
+
+## 1.4.3 (25-12-2026): HDR op twee schermen tegelijk
+- Melding 13:21: HDR-film op de 27 inch terwijl op de 34 inch ook een HDR-film speelt: tweede scherm slaat vast. Nagespeeld met tests/hdr2test.bat:
+  bij het omschakelen hingen beide vensters 4-5 s. DisplayConfigSetDeviceInfo stond op de hoofdthread, madVR op het andere scherm tekende door, en
+  HDR in een mp4 werd pas tijdens het afspelen ontdekt.
+- Nu: `_change_hdr` (hulpthread, max. 12 s), de andere ZoomTV laat madVR los (berichten hdr=los/vrij/klaar in scherm2.py), mp4-kop vooraf gelezen
+  (`hevcinfo.from_mp4`), speler die niet loslaat wordt herstart, en na stoppen blijft HDR aan zolang het andere scherm nog speelt.
+- Stilstaand beeld (IQualProp, `ds-drawn`): 6 s geen nieuw beeld terwijl de tijd loopt -> speler opnieuw; tweede keer -> MPC Video Renderer tot de volgende start.
+- De schermen van de gebruiker hebben verschillende HDR-mogelijkheden (zijn opmerking 13:33). ZoomTV schakelt en controleert HDR per scherm; de keuze
+  "HDR automatisch" is per scherm (scherm2.OWN). De helderheid (nits) staat in madVR zelf, daar ook per scherm.

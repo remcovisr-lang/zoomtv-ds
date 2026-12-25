@@ -36,6 +36,12 @@ class Scherm2(unittest.TestCase):
         s = scherm2.make_settings(first(), old)
         self.assertEqual((s["xt_user"], s["volume"], s["theme"], s["recordings"]), ("c", 20, "bos", [{"id": 9}]))
 
+    def test_eigen_hdr_keuze(self):
+        f = {**first(), "hdr_mode": "auto"}
+        self.assertEqual(scherm2.make_settings(f, {})["hdr_mode"], "auto")
+        old = {**scherm2.make_settings(f, {}), "hdr_mode": "uit"}
+        self.assertEqual(scherm2.make_settings(f, old)["hdr_mode"], "uit")
+
     def test_een_account(self):
         f = first()
         f["accounts"] = f["accounts"][:1]
