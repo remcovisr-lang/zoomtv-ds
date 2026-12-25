@@ -258,3 +258,11 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Gevonden met die test: zappen na een stilgevallen provider duurde 13 s (tot 20): `_kill` wachtte in resp.close() op de leesthread. Nu in een eigen thread. Op de pc: 0,4 s.
 - 1.3.0 uitgegeven 25-12, 01:35. Startcontrole gebouwd programma goed, ook "geluid aanpassen".
 - Nog niet door de gebruiker bevestigd: VobSub, balk van het kleine venster, een hele avond zonder haperen, geluidsopties in dagelijks gebruik.
+
+## Professioneler maken voor de Microsoft Store (gestart 25-12-2026, 01:45)
+- Plan: 1 teksten en menu's, 2 Nederlands + Engels, 3 uiterlijk (welkomstscherm, Over met licenties, nieuw icoon, nieuwe naam: "ZoomTV" ligt te dicht op Zoom),
+  4 Storepakket (MSIX, zonder eigen updater), 5 Storepagina (privacyverklaring, demo-account, nooit het account van de gebruiker).
+- Stap 1: voorstel oud -> nieuw staat in docs/teksten_voorstel.txt (`oud => nieuw`, `-` = vervalt) en als Claude-sheet "ZoomTV teksten: oud en nieuw"
+  (https://claude.ai/artifact/4nGJRnfD24bQE6sYxWVcny), waar de gebruiker opmerkingen zet. De app is nog NIET aangepast: eerst zijn akkoord.
+  Controle of elke oude tekst nog in de code staat: `python3 tools/teksten_controle.py`.
+- Voor de Store is de mpv-versie (zoomtv) het handigst: die heeft geen K-Lite nodig. Teksten eerst hier, daarna daar.
