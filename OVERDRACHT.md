@@ -298,3 +298,5 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Stilstaand beeld (IQualProp, `ds-drawn`): 6 s geen nieuw beeld terwijl de tijd loopt -> speler opnieuw; tweede keer -> MPC Video Renderer tot de volgende start.
 - De schermen van de gebruiker hebben verschillende HDR-mogelijkheden (zijn opmerking 13:33). ZoomTV schakelt en controleert HDR per scherm; de keuze
   "HDR automatisch" is per scherm (scherm2.OWN). De helderheid (nits) staat in madVR zelf, daar ook per scherm.
+- Op de pc (13:36, hdr2test met HDR expres laat ontdekt): beide films spelen na elke omschakeling door. Tijdens het omschakelen reageert het venster
+  op de 27 inch nog 4-5 s niet; dat is Windows (de aanroep is dan al klaar). Nog niet op de pc getest: het gewone geval, HDR vooraf bekend uit de mp4-kop.

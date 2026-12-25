@@ -619,7 +619,9 @@ def _win_hdr_auto(self, is_hdr):
     since = self._sdr_since
     if since is not None and not is_hdr:
         playing = not self.video.idle and (self.current is not None or self.vod is not None)
-        if time.time() - since > (3 if playing else 5):
+        # Een film meldt soms pas na 5 s dat hij HDR is (test 25-12): net gestart dus iets langer wachten met uitzetten.
+        fresh = playing and self.vod is not None and time.time() - self.vod.get("started", 0) < 20
+        if time.time() - since > (9 if fresh else 3 if playing else 5):
             self._sdr_since = min(since, time.time() - (16 if playing else 61))
     # Noodrem: tijdens dezelfde film/zender na HDR nooit meer terug naar gewoon, dus nooit heen en weer.
     seq, want, dev = self.player._seq, bool(is_hdr), self._hdr_dev
