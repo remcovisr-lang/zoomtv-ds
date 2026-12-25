@@ -287,4 +287,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   `repair()` herstelt dubbel omgezette tekst, `clean()` zet HTML-codes om en voegt losse accenten samen. Voorheen: films met Windows-tekst gaven een blokje,
   en één fout teken in een los bestand verpestte alles. Tekenen met WindingFill (gaatjes in ç, ş, Å). Cursief stopt nu bij </i>.
 - Tests: tests/test_tekens.py. Gezien bij de serie Blue Planet, ingebouwde ondertitel; nog te bevestigen dat het daar nu goed is.
-- 1.4.2 uitgegeven 25-12, 14:12. Startcontrole goed.
+- 1.4.2 uitgegeven 25-12, 13:10. Startcontrole goed.
