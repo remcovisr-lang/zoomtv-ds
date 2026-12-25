@@ -103,6 +103,7 @@ class Partner(QObject):
         self.main, self.log = main, log
         self.link = self.server = self.proc = None
         self.other, self.sent, self.quieted, self.muted, self.saved, self.t_state = {}, None, False, True, "", 0.0
+        self.hdr_free, self.hdr_hold = False, 0
         self.t = QTimer(self, interval=400)
         self.t.timeout.connect(self.tick)
         if SECOND:
@@ -205,6 +206,8 @@ class Partner(QObject):
             self.quieted = True
             self._mute(True)
             m.osd("Geluid op het andere scherm. Druk op M voor geluid hier", 3000)
+        if d.get("hdr"):
+            self._hdr_msg(d["hdr"])
         if d.get("weg") and SECOND and self.playing():
             m.stop_playback()
             m.osd("Gestopt: je account ondersteunt één zender tegelijk", 6000)
@@ -244,13 +247,51 @@ class Partner(QObject):
             self.quieted = False
             self.link.send(stil=1)
         self.muted = muted
-        now = {"wie": ident(m.s), "speelt": bool(self.playing()),
+        now = {"wie": ident(m.s), "speelt": bool(self.playing()), "beeld": not m.video.idle,
                "opname": any(r["status"] == "bezig" for r in m.recs)}
         if now != self.sent:
             self.sent = now
             self.link.send(stand=now)
         if SECOND and time.time() - self.t_state > 20:
             self.give_state()
+
+    # ---------------------------------------------------------------- HDR van Windows omzetten: samen even loslaten
+    def hdr_ask(self):
+        """Hier gaat HDR om. Windows stelt dan alle schermen opnieuw in; daar moet madVR het scherm dus ook loslaten."""
+        self.hdr_free = False
+        self.link.send(hdr="los")
+
+    def hdr_ready(self):
+        self.link.send(hdr="klaar")
+
+    def _hdr_msg(self, what):
+        p = self.main.player
+        if what == "vrij":
+            self.hdr_free = True
+        elif what == "los":
+            self.hdr_hold, t = time.time(), time.time()
+            if p is None or self.main.video.idle:
+                return self.link.send(hdr="vrij")
+            p._send(["suspend"])
+            self.log("HDR: het andere scherm schakelt om, beeld hier even losgelaten")
+
+            def look():
+                if self.link is None:
+                    return self._hdr_back()
+                if p.cached("ds-suspended")[1] or time.time() - t > 4:
+                    return self.link.send(hdr="vrij")
+                QTimer.singleShot(30, look)
+            look()
+            QTimer.singleShot(20000, lambda h=self.hdr_hold: self.hdr_hold == h and self._hdr_back())     # nooit blijven wachten
+        elif what == "klaar" and self.hdr_hold:
+            QTimer.singleShot(900, self._hdr_back)
+
+    def _hdr_back(self):
+        if getattr(self.main, "_hdr_busy", False):
+            return QTimer.singleShot(300, self._hdr_back)
+        if self.hdr_hold and self.main.player is not None:
+            self.main.player._send(["resume"])
+        self.hdr_hold = 0
 
     def give_state(self):
         """(tweede) favorieten en kijkgeschiedenis naar de eerste, als er iets veranderd is"""

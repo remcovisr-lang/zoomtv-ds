@@ -240,15 +240,36 @@ class _MkvReader:
         self.c, self.buf, self.skip, self.ctime = ctx, bytearray(), 0, 0
         self.sync = start == 0                       # vanaf het begin weten we waar we zijn, anders cluster zoeken
         self.first, self.dead = start == 0, False
+        self.head = None if start == 0 else bytearray()     # begin van dit stuk, om in een mp4 naar HDR te zoeken
 
     def feed(self, data):
-        if self.dead or (self.c.is_mkv is False):
+        if self.dead:
             return
+        if self.c.is_mkv is False:
+            return self._mp4(data)
         try:
             self._feed(data)
         except Exception as e:
             self.dead = True
             self.c.log(f"DS: ondertitels uitlezen gestopt ({e!r})")
+
+    def _mp4(self, data):
+        """Geen mkv: staat er in de kop van de mp4 dat het HDR is? Dan kan Windows om vóórdat het beeld er is."""
+        if self.head is None or self.c.told or not self.c.on_hdr:
+            return
+        import hevcinfo
+        self.head += data
+        try:
+            kind = hevcinfo.from_mp4(self.head)
+        except Exception as e:
+            self.c.log(f"DS: kop van de mp4 niet te lezen ({e!r})")
+            kind = None
+        if kind is False and len(self.head) < 6_000_000:
+            return                                   # nog te weinig
+        self.head = None
+        if kind:
+            self.c.told = True
+            self.c.on_hdr(kind)
 
     def _feed(self, data):
         c = self.c
@@ -261,7 +282,8 @@ class _MkvReader:
             self.first = False
             c.is_mkv = b[:4] == b"\x1a\x45\xdf\xa3"
             if not c.is_mkv:
-                return
+                self.head = bytearray()
+                return self._mp4(bytes(b))
         cues, i = [], min(self.skip, len(b))
         self.skip -= i
         while self.skip == 0 and i < len(b):

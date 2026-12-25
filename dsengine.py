@@ -1029,7 +1029,7 @@ class _Engine:
         if self._hdr_asked:
             self._hdr_asked = False
             t = time.time()
-            self._hdr_ev.wait(4)
+            self._hdr_ev.wait(12)                   # het andere scherm moet soms eerst loslaten
             time.sleep(max(0.0, min(0.6, self._hdr_at + 0.6 - time.time())))      # monitor even laten omschakelen
             self.log(f"DS: HDR van Windows vooraf goedgezet, extra wachten {time.time() - t:.1f} s")
 
@@ -1222,6 +1222,12 @@ class _Engine:
                                                         [[r, c, ch] for (r, c), ch in p.extra.items()], p.links]})
             subs.on_hdr = lambda kind: self.hdr_hint(seq, kind)
             self._hdr_asked, self.hdr_kind = False, ""
+            if os.path.isfile(url) and not os.environ.get("ZOOMTVDS_TEST_LAAT"):      # bestand op de pc: zelf in de kop kijken
+                try:
+                    with open(url, "rb") as f:
+                        subs.reader(0).feed(f.read(4_000_000))
+                except OSError:
+                    pass
             local, video = self.relay.open(url, ua or "VLC/3.0.21 LibVLC/3.0.21", self.abort, subs)
             try:
                 if local is None:
@@ -1976,10 +1982,15 @@ class DSPlayer:
         from PySide6.QtCore import QEventLoop, QTimer
         from PySide6.QtWidgets import QApplication
         self._send(["suspend"])
-        end = time.time() + 3
+        end = time.time() + 6
         while time.time() < end and not self.cached("ds-suspended")[1]:
             QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
             time.sleep(0.01)
+        p = self._proc
+        if not self.cached("ds-suspended")[1] and p is not None and p.poll() is None and not self._ending:
+            self.log("DS: madVR laat het scherm niet los: speler opnieuw starten")      # anders loopt Windows erop vast
+            p.kill()
+            p.wait(3)
         try:
             return fn()
         finally:

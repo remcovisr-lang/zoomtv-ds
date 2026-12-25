@@ -9,6 +9,7 @@ Instellingen: %APPDATA%\\ZoomTV DS (bij de eerste start overgenomen van ZoomTV).
 import os
 import shutil
 import sys
+import threading
 import time
 
 # Bouwcontrole: bouw_installer.ps1 start de nieuwe ZoomTV DS.exe zo één keer. Laadt alles?
@@ -259,6 +260,9 @@ def _on_lost(self):
     self.osd("Afspelen wordt hervat…", 3000)
 
     def again():
+        if getattr(self, "_hdr_busy", False):        # Windows is nog bezig met HDR: dan nog niet openen
+            v["started"] = v["moved"] = time.time() + 3
+            return QTimer.singleShot(400, again)
         if self.vod is v:
             v["started"] = v["moved"] = time.time()
             self.player["pause"] = False
@@ -553,6 +557,36 @@ import winhdr                                       # noqa: E402
 _set_hdr = winhdr.set_hdr
 
 
+def _change_hdr(w, dev, on):
+    """Windows-HDR echt omzetten. In een hulpthread: Windows wacht dan op alle vensters, dus dit venster moet blijven antwoorden
+    (op 25-12-2026 liep het tweede scherm hierop vast). En de andere ZoomTV laat madVR eerst even los."""
+    from PySide6.QtCore import QEventLoop
+    pt, got, t = getattr(w, "_partner", None), [], time.time()
+    w._hdr_busy = True
+
+    def pump(until, sec):
+        end = time.time() + sec
+        while not until() and time.time() < end:
+            QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+            time.sleep(0.01)
+        return until()
+    try:
+        if pt is not None and pt.link is not None:
+            pt.hdr_ask()
+            if not pump(lambda: pt.hdr_free or pt.link is None, 5):
+                ds_log("HDR: het andere scherm liet niet op tijd los")
+        th = threading.Thread(target=lambda: got.append(_set_hdr(dev, on)), daemon=True, name="hdr")
+        th.start()
+        if not pump(lambda: not th.is_alive(), 12):
+            ds_log(f"HDR: Windows antwoordt na {time.time() - t:.0f} s nog niet, zonder HDR verder")
+            return False
+        return bool(got and got[0])
+    finally:
+        w._hdr_busy = False
+        if pt is not None and pt.link is not None:
+            pt.hdr_ready()
+
+
 def _switch_hdr(dev, on):
     """Windows-HDR omzetten: eerst madVR laten loslaten, want die schakelt het scherm zelf (via NVIDIA) naar HDR."""
     w = getattr(QApplication.instance(), "main_window", None)
@@ -561,7 +595,7 @@ def _switch_hdr(dev, on):
         return _set_hdr(dev, on)
     t = time.time()
     early = getattr(w, "_hdr_early", False)             # tijdens het openen: er is nog geen beeld om los te laten
-    ok = _set_hdr(dev, on) if early else p.switch_hdr(lambda: _set_hdr(dev, on))
+    ok = _change_hdr(w, dev, on) if early else p.switch_hdr(lambda: _change_hdr(w, dev, on))
     if ok:
         p.hdr_on, w._hdr_changed = bool(on), True
     if not early:
@@ -576,7 +610,11 @@ _orig_hdr_auto = M._win_hdr_auto
 
 def _win_hdr_auto(self, is_hdr):
     """Als ZoomTV, maar vlotter terug naar gewoon beeld: 3 s i.p.v. 15 s, en na stoppen 5 s i.p.v. 60 s."""
-    if self.prop("ds-opening"):
+    if self.prop("ds-opening") or getattr(self, "_hdr_busy", False):
+        return
+    pt = getattr(self, "_partner", None)
+    if not is_hdr and self.video.idle and pt is not None and pt.link is not None and pt.other.get("beeld"):
+        self._sdr_since = None                       # hier gestopt, maar daar speelt nog iets: niet onnodig omschakelen
         return
     since = self._sdr_since
     if since is not None and not is_hdr:
@@ -601,6 +639,8 @@ def _win_hdr_auto(self, is_hdr):
 
 def _on_hdr(self, kind):
     """De speler weet tijdens het openen al of het HDR wordt: Windows nu omzetten, dan hoeft de film niet opnieuw open."""
+    if getattr(self, "_hdr_busy", False):            # er wordt al omgeschakeld
+        return QTimer.singleShot(100, lambda: _on_hdr(self, kind))
     self._hdr_changed = False
     try:
         if (self.s.get("hdr_mode") or "auto") != "uit" and (kind != "sdr" or self.player.hdr_on):

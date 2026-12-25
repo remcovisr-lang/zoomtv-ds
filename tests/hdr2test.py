@@ -1,5 +1,5 @@
 """Test op de pc: HDR-film op beide schermen tegelijk, in twee complete ZoomTV's (melding 25-12-2026: tweede scherm slaat vast).
-Tijdelijke instellingen, geen provider. Ronde 1: madVR + madVR, ronde 2: madVR + MPC Video Renderer. Resultaat: hdr2test.log."""
+Tijdelijke instellingen, geen provider. Ronde 1: 27 inch HDR tijdens het afspelen, ronde 2: nog een keer. Resultaat: hdr2test.log."""
 import json
 import os
 import shutil
@@ -14,7 +14,10 @@ os.chdir(HERE)
 CHILD = bool(os.environ.get("ZOOMTVDS_SCHERM2"))
 LOG = os.path.join(HERE, "hdr2test.log")
 FILM = os.path.join(HERE, "tests", "hdrlang.mp4")
-F = open(LOG, "a" if CHILD else "w", encoding="utf-8", buffering=1)
+if not CHILD:
+    open(LOG, "w").close()
+F = open(LOG, "a", encoding="utf-8", buffering=1)
+os.environ.setdefault("ZOOMTVDS_TEST_LAAT", "1")            # HDR pas tijdens het afspelen ontdekken (het lastigste geval)
 
 
 def log(t):
@@ -55,6 +58,8 @@ def run():
 
         def info():
             p = w.player
+            if p is None:
+                return
             dev = winhdr.device_of_window(int(w.video.winId()))
             log(f"tijd {p.position() or 0:.1f} · getekend {w.prop('ds-drawn')} · {(w.prop('video-params') or {}).get('gamma')} · "
                 f"{p._renderer} · HDR {winhdr.state(dev)} · scherm {dev} · venster {w.video.width()}x{w.video.height()} · bezig {w.prop('ds-opening')}")
@@ -77,12 +82,11 @@ def run():
             QTimer.singleShot(4000, done)
 
         if CHILD:
-            def second():
-                w.player.set_renderer("mpcvr")
+            def second():                                    # HDR staat al goed vooraf: het gewone geval
                 film()
             todo = ((3, lambda: w.player._guard_t.stop()), (4, film), (5, info), (14, lambda: rate("ronde 1, 27 inch madVR")),
                     (24, lambda: rate("ronde 1, 27 inch madVR, 10 s later")), (30, w.stop_vod), (34, second),
-                    (44, lambda: rate("ronde 2, 27 inch MPC VR")), (52, lambda: rate("ronde 2, 27 inch MPC VR, 8 s later")))
+                    (44, lambda: rate("ronde 2, 27 inch opnieuw")), (52, lambda: rate("ronde 2, 27 inch opnieuw, 8 s later")))
         else:
             def grab(name, wait=1.0):
                 im = [other().grabWindow(0).toImage().scaled(96, 54)]
@@ -124,13 +128,6 @@ def finish(code=""):
                 import zoomtv_ds
                 zoomtv_ds._set_hdr(dev, on)
                 log(f"HDR van {dev} teruggezet naar {on}")
-        dirs = os.path.join(TMP, "ZoomTV DS")
-        for sub in ("", "Scherm 2"):
-            try:
-                with open(os.path.join(dirs, sub, "directshow.log"), encoding="utf-8") as f:
-                    F.write(f"\n---- directshow.log {sub or 'hoofdscherm'}\n" + f.read())
-            except OSError as e:
-                log(f"geen logboek {sub}: {e}")
     except Exception as e:
         log(f"opruimen: {e!r}")
     log(f"KLAAR {code}")

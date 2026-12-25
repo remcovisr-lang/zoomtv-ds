@@ -143,3 +143,37 @@ def from_annexb(es):
             return kind_of(es[i + 3:j].rstrip(b"\0"))
         i = j
     return None
+
+
+def from_mp4(b, whole=False):
+    """Kop van een mp4 (het begin van het bestand, of een stuk dat met 'moov' begint).
+    -> 'pq', 'hlg', 'sdr', None (niet te zeggen) of False (nog te weinig gelezen)."""
+    i = 0
+    while True:                                      # naar 'moov'; staat de film zelf er eerst, dan staat de kop achteraan
+        if i + 16 > len(b):
+            return None if whole else False
+        size, typ = int.from_bytes(b[i:i + 4], "big"), bytes(b[i + 4:i + 8])
+        if typ == b"moov":
+            break
+        if typ not in (b"ftyp", b"free", b"skip", b"wide", b"uuid", b"pdin", b"styp") or size < 8:
+            return None
+        i += size
+    end = i + size if size >= 8 else 1 << 62
+    while True:
+        i = b.find(b"stsd", i)
+        if i < 0 or i + 20 > len(b):
+            return None if whole or len(b) >= end else False
+        i += 4
+        n, typ = int.from_bytes(b[i + 8:i + 12], "big"), bytes(b[i + 12:i + 16])
+        if typ in (b"avc1", b"avc3", b"mp4v"):
+            return "sdr"
+        if typ in (b"hvc1", b"hev1", b"dvh1", b"dvhe", b"av01", b"vp09"):
+            if i + 8 + n > len(b) and not whole:
+                return False
+            e = bytes(b[i + 8:i + 8 + n])
+            c = e.find(b"colrnclx")
+            t = int.from_bytes(e[c + 10:c + 12], "big") if c >= 0 else 0
+            if t in (16, 18):
+                return "pq" if t == 16 else "hlg"
+            h = e.find(b"hvcC")
+            return (from_hvcc(e[h + 4:]) if h >= 0 else None) or ("sdr" if t in (1, 6, 14, 15) else None)
