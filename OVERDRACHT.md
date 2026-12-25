@@ -325,3 +325,7 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   (verborgentest speelt zonder tweede ZoomTV). Daarom bij verborgen beeld al na 1,5 s ingrijpen (`_let_go`), niet tijdens een opname.
 - Diagnose 1.4.4 (15:51): geen vastloper.
 - Gebouwd en uitgegeven 25-12-2026 16:03. Afspraak (gebruiker, 15:59): bouwen en uitgeven van ZoomTV DS mag voortaan zonder vooraf te vragen.
+
+## Open (25-12-2026 16:10)
+- Tweede scherm (1.4.4 om 15:53, 1.4.5 om 16:07 en 16:08) stopte zonder "verbinding weg" of melding in crash.log/hang.log. tests/foutencheck.bat leest het
+  Windows-logboek (alleen lezen). Vanaf de volgende versie noteert het hoofdscherm de afsluitcode (`Partner._ended`).

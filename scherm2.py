@@ -187,9 +187,19 @@ class Partner(QObject):
             return
         self.link, self.other = None, {}
         self.log("scherm 2: verbinding weg" if SECOND else "scherm 2: gesloten")
+        if not SECOND and self.proc is not None:
+            QTimer.singleShot(3000, lambda p=self.proc: self._ended(p))
         if not SECOND and self.quieted:              # geluid terug naar de eerste
             self.quieted = False
             self._mute(False)
+
+    def _ended(self, p):
+        """Is de tweede netjes gestopt of gecrasht? Zelf kan hij dat niet meer opschrijven (25-12-2026 16:07: twee keer spoorloos weg)."""
+        code = p.poll()
+        if code is None:
+            self.log("scherm 2: contact weg, maar het programma loopt nog")
+        elif code:
+            self.log(f"scherm 2: ONVERWACHT gestopt (code {code & 0xFFFFFFFF:#x})")
 
     def _mute(self, on):
         try:
