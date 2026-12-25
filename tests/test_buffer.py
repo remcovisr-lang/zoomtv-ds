@@ -67,6 +67,22 @@ class Bijvullen(unittest.TestCase):
         self.assertLess(abs(ix.now - ix.a_now), 2)
         self.assertEqual(ix.ready(), min(ix.now, ix.a_now))
 
+    def test_loslaten_wacht_nergens_op(self):
+        """Windows: resp.close() blokkeert zolang de leesthread op een stilgevallen provider wacht."""
+        import time
+        import types
+        cut = []
+
+        class Resp:
+            fp = types.SimpleNamespace(raw=types.SimpleNamespace(_sock=types.SimpleNamespace(shutdown=lambda how: cut.append(how))))
+
+            def close(self):
+                time.sleep(3)
+        t0 = time.time()
+        tsrelay._kill(Resp())
+        self.assertLess(time.time() - t0, 0.3)
+        self.assertEqual(len(cut), 1)                                    # de provider weet meteen dat we weg zijn
+
 
 if __name__ == "__main__":
     unittest.main()

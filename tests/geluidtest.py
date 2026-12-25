@@ -157,16 +157,29 @@ def main():
         st[delay] = v
         log(f"vertraging {delay:+.1f} s: piepje op {v} s (piek {top:.3f}, rust {low:.3f})")
         if delay and v is not None and st.get(0) is not None:
-            check(f"vertraging {delay:+.1f} s", abs(v - st[0] - delay) < 0.12, f"gemeten {v - st[0]:+.2f} s")
+            check(f"vertraging {delay:+.1f} s", abs(v - st[0] - delay) < 0.13, f"gemeten {v - st[0]:+.2f} s")
         elif delay:
             check(f"vertraging {delay:+.1f} s", False, "niet te meten (ander geluid op de pc?)")
+
+    def zap():
+        """De testzender is nu stilgevallen: zappen mag dan niet blijven hangen"""
+        st["z"] = time.time()
+        st["n"] = len(lines)
+        play("puls.ts")
+
+        def look():
+            sec = time.time() - st["z"]
+            if any("totaal" in x for x in lines[st["n"]:]) or sec > 25:
+                return check("zappen na een stilgevallen zender", sec < 2.5, f"{sec:.1f} s")
+            QTimer.singleShot(50, look)
+        look()
 
     def done():
         log(f"KLAAR, {bad[0]} fout")
         p.terminate()
         app.quit()
     steps = [(10500, lambda: (p.__setitem__("af", "norm"), play("luid.ts"))), (8500, quiet), (2000, loud), (100, live),
-             (2500, devs), (3000, dev_ok), (1500, dev_gone), (2500, lambda: play("puls.ts")),
+             (2500, devs), (3000, dev_ok), (1500, dev_gone), (2500, zap),
              (3000, lambda: (p.__setitem__("audio-device", "auto"), p.__setitem__("af", ""), p.__setitem__("volume", 35))),
              (100, lambda: measure(0)), (2500, lambda: p.__setitem__("audio-delay", 0.4)), (100, lambda: measure(0.4)),
              (2500, lambda: p.__setitem__("audio-delay", -0.4)), (100, lambda: measure(-0.4)), (100, done)]

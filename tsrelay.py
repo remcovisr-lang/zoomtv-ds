@@ -245,15 +245,20 @@ def _open(url, ua, rng=None, timeout=20, hops=None):
 
 
 def _kill(resp):
-    """Verbinding echt verbreken, ook als een andere thread er nog op staat te wachten."""
+    """Verbinding met de provider nu verbreken, zonder erop te wachten. shutdown() meldt de provider meteen dat we weg zijn;
+    resp.close() kan daarna nog blokkeren zolang een andere thread op data wacht (op Windows tot de time-out van 20 s:
+    zappen na een stilgevallen zender duurde daardoor 13 s, gemeten 25-12), dus dat gebeurt apart."""
     try:
         resp.fp.raw._sock.shutdown(socket.SHUT_RDWR)
     except Exception:
         pass
-    try:
-        resp.close()
-    except Exception:
-        pass
+
+    def later():
+        try:
+            resp.close()
+        except Exception:
+            pass
+    threading.Thread(target=later, daemon=True, name="verbinding-dicht").start()
 
 
 class Writer(threading.Thread):
@@ -363,7 +368,7 @@ class Live:
         t_data, got = None, 0
         while not self.closed:
             d = r.read1(65536)
-            if not d:
+            if not d or self.closed:
                 return
             if t_data is None:
                 t_data = time.time()
