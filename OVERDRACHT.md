@@ -300,3 +300,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   "HDR automatisch" is per scherm (scherm2.OWN). De helderheid (nits) staat in madVR zelf, daar ook per scherm.
 - Op de pc (13:36, hdr2test met HDR expres laat ontdekt): beide films spelen na elke omschakeling door. Tijdens het omschakelen reageert het venster
   op de 27 inch nog 4-5 s niet; dat is Windows (de aanroep is dan al klaar). Nog niet op de pc getest: het gewone geval, HDR vooraf bekend uit de mp4-kop.
+- 1.4.3 uitgegeven 25-12, 13:43. Startcontrole goed.
