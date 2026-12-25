@@ -1016,8 +1016,7 @@ class _Engine:
         # Uit de stream zelf: geldt voor de hele film/zender. "sdr?" = de film zegt niets: Windows alvast op gewoon beeld (anders gebeurde dat
         # pas na 15 s, en dan stonden beide schermen 5 s stil, 25-12-2026 15:50), maar blijkt het toch HDR, dan mag dat nog.
         self.hdr_kind = {"sdr": "bt.1886", "sdr?": ""}.get(kind, kind)
-        self.log(f"DS: beeldtype uit de stream: {'niet opgegeven, dus gewoon' if kind == 'sdr?' else kind}")
-        kind = kind.rstrip("?")
+        self.log(f"DS: beeldtype uit de stream: {'niet opgegeven, waarschijnlijk gewoon' if kind == 'sdr?' else kind}")
         if kind == "sdr" and not self.hdr_on:
             return
         self._hdr_ev.clear()
@@ -1239,7 +1238,7 @@ class _Engine:
                 if local is None:
                     raise RuntimeError("overgeslagen" if self.abort() else "geen stream")
                 lv = self.live()
-                kind = lv.hdr_kind() if lv is not None else None
+                kind = (lv.hdr_kind() or "sdr?") if lv is not None else None
                 if kind:
                     self.hdr_hint(seq, kind)
                 self.g = _Graph(local, self.owner, self.size, self.log, self.renderer, self.zoom, self._hdr_wait, self.sound)
@@ -1510,6 +1509,11 @@ class _Engine:
         if getattr(self, "_diag_at", 0) and now > self._diag_at:
             self._diag_at = 0
             g.diag(f"3 s na start (venster {self.size})")
+            try:                                         # zien wij HDR maar madVR niet, dan kloppen de kleuren niet
+                if self.hdr_kind in ("pq", "hlg") and g.gamma() not in ("pq", "hlg"):
+                    self.log(f"DS: let op, HDR volgens het bestand ({self.hdr_kind}), maar de weergave krijgt {g.gamma() or 'niets'}")
+            except Exception:
+                pass
         if not self.state.get("track-list") or now - self._tracks_t > 5:
             self._tracks_t = now
             self.refresh_tracks()

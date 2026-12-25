@@ -28,7 +28,7 @@ class _Bits:
 
 
 def _sps(nal):
-    """transfer_characteristics uit een SPS (2 = niet opgegeven)"""
+    """(helderheidscurve, kleuren, matrix, extra bits boven 8) uit een SPS; 2 = niet opgegeven"""
     r = _Bits(nal[2:])
     r.u(4)
     sub = r.u(3)
@@ -91,7 +91,7 @@ def _sps(nal):
             r.u(1)
     r.u(2)
     if not r.u(1):                              # geen VUI
-        return 2 if deep else 1                 # 8 bit is nooit HDR
+        return 2, 2, 2, deep
     if r.u(1) and r.u(8) == 255:
         r.u(32)
     if r.u(1):
@@ -99,22 +99,54 @@ def _sps(nal):
     if r.u(1):
         r.u(4)
         if r.u(1):
-            r.u(8)
+            p = r.u(8)
             t = r.u(8)
-            r.u(8)
-            return t if deep or t not in (0, 2) else 1
-    return 2 if deep else 1
+            return t, p, r.u(8), deep
+    return 2, 2, 2, deep
+
+
+def judge(t, prim, matrix, deep):
+    """'pq', 'hlg', 'sdr' of None. Zegt de film niets over de curve, maar is het 10 bit met de brede kleuren van HDR (BT.2020): dan is het HDR."""
+    if t in (16, 18):
+        return "pq" if t == 16 else "hlg"
+    if not deep:
+        return "sdr"                            # 8 bit is nooit HDR
+    if t in (0, 2, 3) or t > 18:
+        return "pq" if prim == 9 or matrix in (9, 10) else None        # None: dan zegt het beeld zelf het straks
+    return "sdr"
 
 
 def kind_of(nal):
     """'pq', 'hlg', 'sdr' of None (niet te lezen)"""
     try:
-        t = _sps(nal)
+        return judge(*_sps(nal))
     except (ValueError, IndexError):
         return None
-    if t in (0, 2, 3) or t > 18:
-        return None                             # niet opgegeven: dan zegt het beeld zelf het straks
-    return "pq" if t == 16 else "hlg" if t == 18 else "sdr"
+
+
+def about(cp):
+    """Korte omschrijving van hvcC voor het logboek"""
+    try:
+        i = 23
+        for _ in range(cp[22]):
+            typ, cnt = cp[i] & 63, int.from_bytes(cp[i + 1:i + 3], "big")
+            i += 3
+            for _ in range(cnt):
+                ln = int.from_bytes(cp[i:i + 2], "big")
+                if typ == 33:
+                    t, p, m, deep = _sps(cp[i + 2:i + 2 + ln])
+                    return f"{8 + deep // 2} bit, curve {t}, kleuren {p}, matrix {m}"
+                i += 2 + ln
+    except (ValueError, IndexError):
+        pass
+    return "kop niet te lezen"
+
+
+def from_sei(b):
+    """HDR-gegevens die los in het eerste beeld staan (x265 zet er mastering/lichtgegevens in) -> 'pq', 'hlg' of None"""
+    if b.find(b"\x4e\x01\x93\x01\x12") >= 0:
+        return "hlg"
+    return "pq" if b.find(b"\x4e\x01\x89\x18") >= 0 or b.find(b"\x4e\x01\x90\x04") >= 0 else None
 
 
 def from_hvcc(cp):

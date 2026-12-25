@@ -153,6 +153,7 @@ class MkvSubs:
         self.on_tracks, self.on_cues, self.log = on_tracks, on_cues, log
         self.on_hdr = self.on_image = None      # on_image(spoor, tijd, blok): beeld-ondertitel (dspgs.py)
         self.is_mkv, self.scale, self.tracks, self.seen, self.told = None, 1000000, {}, set(), False
+        self.sei = 0                            # zoveel bytes nog doorzoeken op HDR-gegevens (_look)
         self.langs = {}                         # spoor -> taal, voor tekst die geen UTF-8 is
 
     def reader(self, start):
@@ -170,13 +171,23 @@ class MkvSubs:
             for k, v in _kids(e):
                 f.setdefault(k, v)
             if _uint(f.get(0x83, b"")) == 1 and self.on_hdr:            # beeldspoor: HDR? (Colour > TransferCharacteristics)
-                tr = _uint(dict(_kids(dict(_kids(f.get(0xE0, b""))).get(0x55B0, b""))).get(0x55BA, b"\0"))
-                avc = f.get(0x86, b"").startswith(b"V_MPEG4/ISO/AVC")
-                kind = "pq" if tr == 16 else "hlg" if tr == 18 else "sdr" if avc or tr not in (0, 2) else None
-                if kind is None and f.get(0x86, b"").startswith(b"V_MPEGH/ISO/HEVC"):    # niet in de kop: uit het beeld zelf
-                    import hevcinfo
+                import hevcinfo
+                col = dict(_kids(dict(_kids(f.get(0xE0, b""))).get(0x55B0, b"")))
+                tr, prim, mat = (_uint(col.get(k, b"\2")) for k in (0x55BA, 0x55BB, 0x55B1))
+                name = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")
+                dv = any(k == 0x41E4 and _uint(dict(_kids(v)).get(0x41E7, b"\0")) in (0x64766343, 0x64767643) for k, v in _kids(e))
+                kind = "pq" if tr == 16 else "hlg" if tr == 18 else "sdr" if name.startswith("V_MPEG4/ISO/AVC") or tr not in (0, 2) else None
+                if kind is None and name.startswith("V_MPEGH/ISO/HEVC"):    # niet in de kop: uit het beeld zelf
                     kind = hevcinfo.from_hvcc(f.get(0x63A2, b""))
-                self.on_hdr(kind or "sdr?")                                  # nergens opgegeven: bijna altijd gewoon beeld
+                if kind is None and (0x55D0 in col or 0x55BC in col or dv or prim == 9 or mat in (9, 10)):
+                    kind = "pq"                                             # HDR-gegevens in de kop, of Dolby Vision
+                if kind != "sdr":
+                    self.log(f"DS: beeldspoor {name}: curve {tr}, kleuren {prim}, matrix {mat}{', Dolby Vision' if dv else ''}"
+                             f"{' · ' + hevcinfo.about(f.get(0x63A2, b'')) if 'HEVC' in name else ''}")
+                if kind is None:
+                    self.sei = 400_000                                      # nog in het eerste beeld kijken (feed), dan pas beslissen
+                else:
+                    self.on_hdr(kind)
             if _uint(f.get(0x83, b"")) != 0x11:
                 continue
             codec = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")
@@ -238,7 +249,7 @@ class _MkvReader:
     def __init__(self, ctx, start):
         self.c, self.buf, self.skip, self.ctime = ctx, bytearray(), 0, 0
         self.sync = start == 0                       # vanaf het begin weten we waar we zijn, anders cluster zoeken
-        self.first, self.dead = start == 0, False
+        self.first, self.dead, self.tail = start == 0, False, b""
         self.head = None if start == 0 else bytearray()     # begin van dit stuk, om in een mp4 naar HDR te zoeken
 
     def feed(self, data):
@@ -248,9 +259,20 @@ class _MkvReader:
             return self._mp4(data)
         try:
             self._feed(data)
+            if self.c.sei:
+                self._look(data)
         except Exception as e:
             self.dead = True
             self.c.log(f"DS: ondertitels uitlezen gestopt ({e!r})")
+
+    def _look(self, data):
+        """De kop zegt niets: staan er HDR-gegevens in het eerste beeld? Zo niet, dan 'sdr?' (waarschijnlijk gewoon)."""
+        import hevcinfo
+        kind = hevcinfo.from_sei(self.tail + data)
+        self.tail = bytes(data[-8:])
+        self.c.sei = 0 if kind else max(0, self.c.sei - len(data))
+        if not self.c.sei and self.c.on_hdr:
+            self.c.on_hdr(kind or "sdr?")
 
     def _mp4(self, data):
         """Geen mkv: staat er in de kop van de mp4 dat het HDR is? Dan kan Windows om vóórdat het beeld er is."""

@@ -334,3 +334,11 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Nagespeeld in de cloud met een namaakspeler (nieuwe film binnen 1 s; zonder voorzorg na ca. 7 s). Op de pc nog te bevestigen.
 - Het hoofdscherm noteert de afsluitcode van de tweede (`Partner._ended`). tests/foutencheck.bat leest zo nodig het Windows-logboek (alleen lezen).
 - Gebouwd en uitgegeven 25-12-2026 16:18.
+- Bevestigd op de pc (diagnose 16:21): nieuwe film op de 27 inch terwijl de 34 inch HDR speelt start in 1,2 s ("nieuwe speler"), geen vastloper.
+
+## 1.4.7 (25-12-2026): HDR herkennen als het bestand er niets over zegt
+- Melding 16:21: HDR ging op de 27 inch niet vanzelf aan bij een HDR-film (1080p, "niet opgegeven"); met HDR handmatig aan in Windows liep het goed.
+- Nu ook HDR bij: brede kleuren BT.2020 met 10 bit, HDR-gegevens of Dolby Vision in de mkv-kop, HDR-gegevens in het eerste beeld (`from_sei`), en anders
+  als de titel of zendernaam HDR/HLG/Dolby Vision noemt (`_named_hdr`). In het logboek staat "beeldspoor ..." met wat het bestand opgeeft.
+- Zet de gebruiker HDR zelf aan in Windows terwijl ZoomTV loopt, dan blijft dat vanaf de volgende film staan (`_tell_hdr`).
+- Let op: krijgt madVR van LAV te horen dat het gewoon beeld is, dan rekent madVR het ook zo om. Dat staat dan als "let op" in het logboek.

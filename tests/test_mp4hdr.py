@@ -33,6 +33,13 @@ class Mp4(unittest.TestCase):
         m.reader(9999).feed(d[d.find(b"moov") - 4:])
         self.assertEqual(got, ["pq"])
 
+    def test_oordeel(self):
+        j = hevcinfo.judge
+        self.assertEqual([j(16, 9, 9, 4), j(18, 9, 9, 4), j(1, 1, 1, 4), j(2, 2, 2, 0)], ["pq", "hlg", "sdr", "sdr"])
+        self.assertEqual([j(2, 9, 9, 4), j(2, 2, 9, 4), j(2, 2, 2, 4), j(2, 9, 9, 0)], ["pq", "pq", None, "sdr"])
+        self.assertEqual(hevcinfo.from_sei(b"abc\x4e\x01\x89\x18xyz"), "pq")
+        self.assertIsNone(hevcinfo.from_sei(bytes(500)))
+
     def test_rommel(self):
         for b in (b"", b"abc", bytes(100), os.urandom(5000), b"\0\0\0\x20ftyp" + bytes(24) + b"\0\0\1\0moov" + os.urandom(248)):
             self.assertIn(hevcinfo.from_mp4(b, True), (None, "sdr"))
