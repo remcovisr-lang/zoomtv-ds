@@ -278,7 +278,7 @@ class Partner(QObject):
             def look():
                 if self.link is None:
                     return self._hdr_back()
-                if p.cached("ds-suspended")[1] or time.time() - t > 4:
+                if p.cached("ds-suspended")[1] or not p.alive() or time.time() - t > 5:
                     return self.link.send(hdr="vrij")
                 QTimer.singleShot(30, look)
             look()

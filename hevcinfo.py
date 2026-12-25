@@ -46,7 +46,7 @@ def _sps(nal):
     r.ue(), r.ue()
     if r.u(1):
         r.ue(), r.ue(), r.ue(), r.ue()
-    r.ue(), r.ue()
+    deep = r.ue() + r.ue()                      # 0 = 8 bit
     poc = r.ue() + 4
     for _ in range(1 if r.u(1) == 0 else sub + 1):
         r.ue(), r.ue(), r.ue()
@@ -91,7 +91,7 @@ def _sps(nal):
             r.u(1)
     r.u(2)
     if not r.u(1):                              # geen VUI
-        return 2
+        return 2 if deep else 1                 # 8 bit is nooit HDR
     if r.u(1) and r.u(8) == 255:
         r.u(32)
     if r.u(1):
@@ -102,8 +102,8 @@ def _sps(nal):
             r.u(8)
             t = r.u(8)
             r.u(8)
-            return t
-    return 2
+            return t if deep or t not in (0, 2) else 1
+    return 2 if deep else 1
 
 
 def kind_of(nal):

@@ -845,7 +845,20 @@ class _Graph:
             except Exception:
                 pass                                    # mag pas na het eerste beeld
 
+    def _unhide(self):
+        """madVR tekent niet zolang ons venster verborgen is, en stoppen kan dan blijven hangen: eerst los en buiten beeld laten zien."""
+        for k, v in (("Visible", 0), ("Owner", 0), ("WindowStyle", 0x80000000), ("WindowStyleEx", 0x08000080)):    # los, zonder taakbalk of focus
+            setattr(self.vw, k, v)
+        self.vw.SetWindowPosition(-32000, -32000, 64, 36)
+        self.vw.Visible = -1
+        time.sleep(0.05)
+
     def close(self):
+        if os.environ.get("ZOOMTVDS_VERBORGEN") and self.vw is not None and not _shown(self.owner):
+            try:
+                self._unhide()
+            except Exception as e:
+                self.log(f"DS: verborgen beeld losmaken mislukt ({e})")
         for fn in (lambda: self.mc.Stop(), lambda: setattr(self.vw, "Visible", 0),
                    lambda: setattr(self.vw, "Owner", 0)):
             try:
@@ -1412,6 +1425,9 @@ class _Engine:
     def _check_still(self, g, now, pos, paused):
         """Loopt het beeld nog? madVR kan stil blijven staan terwijl geluid en klok gewoon doorlopen (25-12-2026: HDR op twee
         schermen). ZoomTV krijgt dan "still" en start de speler opnieuw."""
+        if not _shown(self.owner):                   # in een menu: madVR tekent dan niet, en dat hoort zo
+            self._still = None
+            return
         n = g.drawn()
         self.set(**{"ds-drawn": n})
         st = getattr(self, "_still", None)
@@ -1630,6 +1646,9 @@ def host_main(owner):
                 j = json.loads(line)
             except ValueError:
                 continue
+            if j and j[0] == "hdr-state":            # zo staat Windows nu, vóór het openen
+                eng.hdr_on = bool(j[1])
+                continue
             if j and j[0] == "hdr-done":             # meteen: de speler kan hier op staan te wachten
                 eng.hdr_done(*j[1:3])
                 continue
@@ -1689,6 +1708,14 @@ def host_main(owner):
             user32.DispatchMessageW(byref(msg))
 
 
+def _shown(hwnd):
+    """Is dit venster echt te zien (dus niet verborgen achter een menu van ZoomTV)?"""
+    try:
+        return bool(ctypes.windll.user32.IsWindowVisible(c_void_p(hwnd)))
+    except AttributeError:                           # geen Windows (tests)
+        return True
+
+
 class Pulse:
     """Levensteken van het speler-proces: elke seconde (eigen thread) hoe lang de hoofdlus al stilstaat, en bij welke opdracht.
     Er wordt geteld in stappen, niet met de klok: na slaapstand van de pc telt de slaaptijd dus niet mee."""
@@ -1731,6 +1758,16 @@ class HangGuard:
         return ""
 
 
+def must_rescue(job, still, quiet, gui):
+    """Moet de speler nu weg, ook als het venster van ZoomTV zelf niets meer doet? (25-12-2026 15:22: madVR liet het scherm niet
+    los, het venster wachtte op madVR, en de bewaking zat in datzelfde venster.) Alles in seconden; gui = venster staat al stil."""
+    if job == "suspend" and still >= 3:
+        return f"madVR laat het scherm niet los ({still} s)"
+    if gui >= 8 and (still >= 8 or quiet >= 8):
+        return f"venster staat {gui:.0f} s stil en de speler ook ('{job or 'niets'}')"
+    return ""
+
+
 class DSPlayer:
     """Vervanger van CachedPlayer (mpv) voor ZoomTV DS. De echte speler draait in een eigen proces (dshost.py);
     deze kant stuurt opdrachten en houdt de laatst gemelde stand bij. Lezen wacht dus nooit."""
@@ -1747,6 +1784,7 @@ class DSPlayer:
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded, self._sound = {}, False, {}
         self._guard, self._ending = HangGuard(), False
+        self._gui_t = self._pulse_t = self._seen_t = time.time()      # laatste teken van leven: venster, speler, de redder zelf
         self._still, self._stills = None, []        # beeld stond stil; wanneer dat eerder gebeurde
         self.on_lost = None                         # on_lost(): speler onverwacht weg (gecrasht of vastgelopen); vanuit de leesthread
         self.on_text = None                         # on_text(tekst, ms): korte melding in beeld
@@ -1780,10 +1818,34 @@ class DSPlayer:
         self._guard_t.setInterval(1000)
         self._guard_t.timeout.connect(self._guard_step)
         self._guard_t.start()
+        threading.Thread(target=self._rescue, daemon=True, name="redder").start()
+
+    def _rescue(self):
+        """Eigen thread, los van het venster: zie must_rescue. Is de speler weg, dan komt ook het venster weer los."""
+        while not self._ending:
+            time.sleep(0.5)
+            p, now = self._proc, time.time()
+            if now - self._seen_t > 3:               # pc sliep: tellers opnieuw
+                self._gui_t = self._pulse_t = now
+            self._seen_t = now
+            if p is None or p.poll() is not None or not self._guard.known:
+                self._pulse_t = now
+                continue
+            why = must_rescue(self._guard.job, self._guard.still, now - self._pulse_t, now - self._gui_t)
+            if why and not self._ending:
+                self.log(f"DS: {why}: speler opnieuw starten")
+                self._guard = HangGuard()
+                try:
+                    p.kill()
+                except Exception as e:
+                    self.log(f"DS: speler afbreken mislukt: {e}")
+
+    def alive(self):
+        return self._proc is not None and self._proc.poll() is None
 
     def _guard_step(self):
         """Speler bevroren (madVR, LAV of videostuurprogramma)? Afbreken; daarna start hij opnieuw, net als na een crash."""
-        p = self._proc
+        p, self._gui_t = self._proc, time.time()
         if self._ending or p is None or p.poll() is not None:
             return
         why = self._guard.step(bool(self._cache.get("ds-opening")))
@@ -1855,6 +1917,7 @@ class DSPlayer:
                     self._still = d["still"]                # _guard_step (hoofdthread) handelt het af
             elif "pulse" in d:
                 if proc is self._proc:
+                    self._pulse_t = time.time()
                     self._guard.pulse(*d["pulse"])
             elif "hdr" in d:
                 if self.on_hdr is None or d["hdr"][0] != self._seq:
@@ -1954,7 +2017,7 @@ class DSPlayer:
         except Exception:
             pass
         try:
-            p.wait(25 if self._recorded else 5)
+            p.wait(25 if self._recorded else 4)
         except Exception:
             p.kill()
 
@@ -1982,8 +2045,8 @@ class DSPlayer:
         from PySide6.QtCore import QEventLoop, QTimer
         from PySide6.QtWidgets import QApplication
         self._send(["suspend"])
-        end = time.time() + 6
-        while time.time() < end and not self.cached("ds-suspended")[1]:
+        end = time.time() + 5
+        while time.time() < end and self.alive() and not self.cached("ds-suspended")[1]:
             QApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
             time.sleep(0.01)
         p = self._proc

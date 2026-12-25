@@ -28,7 +28,7 @@ VIDEO_TYPES = {0x01: "mpeg1", 0x02: "mpeg2", 0x1B: "h264", 0x24: "hevc"}
 class Dns:
     """Onthoudt opgezochte adressen. Op de pc van de gebruiker duurde het opzoeken van de servernaam vaak 2, 6 of
     11 s (gemeten 24-12-2026; Windows probeert dan meerdere DNS-servers). Een bekend adres wordt meteen gebruikt
-    en op de achtergrond ververst; lukt verbinden niet, dan wordt het vergeten. Adressen die lang duurden worden ook op
+    en op de achtergrond ververst; lukt verbinden niet, dan wordt het vergeten. Adressen worden ook op
     schijf bewaard: dan is de eerste zender na het starten ook meteen snel."""
     REFRESH = 120
     KEEP = 14 * 86400
@@ -86,9 +86,14 @@ class Dns:
             self.log(f"DS: servernaam opzoeken (DNS) duurde {time.time() - t:.1f} s")
         self.known[key] = (time.time(), res)
         if a == (0, socket.SOCK_STREAM) and not k:
-            name, slow = f"{host}:{port}", time.time() - t > 1
-            self._save(lambda d: d.update({name: [time.time(), res]}) if slow or name in d else None)
+            self._save(lambda d: self._add(d, f"{host}:{port}", res))
         return res
+
+    def _add(self, d, name, res):
+        """Altijd bewaren, ook als het vlot ging: na een herstart duurde dezelfde film opeens 11 s (25-12-2026 15:25). De nieuwste 30."""
+        d[name] = [time.time(), res]
+        for old in sorted(d, key=lambda n: d[n][0])[:-30]:
+            del d[old]
 
     def _fresh(self, key, *a):
         try:

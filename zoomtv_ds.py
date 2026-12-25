@@ -260,7 +260,8 @@ def _on_lost(self):
     self.osd("Afspelen wordt hervat…", 3000)
 
     def again():
-        if getattr(self, "_hdr_busy", False):        # Windows is nog bezig met HDR: dan nog niet openen
+        pt = getattr(self, "_partner", None)
+        if getattr(self, "_hdr_busy", False) or (pt is not None and pt.hdr_hold):        # Windows is nog bezig met HDR: nog niet openen
             v["started"] = v["moved"] = time.time() + 3
             return QTimer.singleShot(400, again)
         if self.vod is v:
@@ -573,7 +574,7 @@ def _change_hdr(w, dev, on):
     try:
         if pt is not None and pt.link is not None:
             pt.hdr_ask()
-            if not pump(lambda: pt.hdr_free or pt.link is None, 5):
+            if not pump(lambda: pt.hdr_free or pt.link is None, 6):
                 ds_log("HDR: het andere scherm liet niet op tijd los")
         th = threading.Thread(target=lambda: got.append(_set_hdr(dev, on)), daemon=True, name="hdr")
         th.start()
@@ -669,6 +670,40 @@ def _update_hdr(self):
 M._win_hdr_auto, M.update_hdr = _win_hdr_auto, _update_hdr
 
 
+def _tell_hdr(self):
+    """Vlak voor het openen: hoe staat Windows-HDR nu echt? Stond het al aan (door Windows of de gebruiker), dan gaat het bij gewoon
+    beeld meteen goed, en niet pas 13 s na het begin van de film (25-12-2026 15:24)."""
+    p = self.player
+    if not p or not winhdr.AVAILABLE or not self.s.get("win_hdr_auto") or (self.s.get("hdr_mode") or "auto") == "uit":
+        return
+    st = winhdr.state(self._hdr_screen(time.time()))
+    if st is not None and bool(st[1]) != getattr(self, "_hdr_told", None):
+        self._hdr_told = bool(st[1])
+        ds_log(f"HDR van Windows op {self._hdr_dev} staat {'aan' if st[1] else 'uit'}")
+    if st is not None:
+        p.hdr_on = bool(st[1])
+        p._send(["hdr-state", p.hdr_on])
+
+
+_orig_hdr_restore = M.win_hdr_restore
+
+
+def _win_hdr_restore(self, only=None):
+    """Bij het afsluiten: eerst de speler helemaal weg, dan pas HDR terugzetten. Anders opent de film nog een keer en duurt het 8 s."""
+    p = self.player
+    if getattr(self, "_closing_ds", False) and p and any((winhdr.state(d) or (0, v))[1] != v for d, v in self._hdr_initial.items()):
+        self.vod, self.want_play, p._ending = None, False, True
+        th, t = threading.Thread(target=p.terminate, daemon=True), time.time()
+        th.start()
+        while th.is_alive() and time.time() - t < 28:
+            QApplication.processEvents()
+            time.sleep(0.01)
+    _orig_hdr_restore(self, only)
+
+
+M.win_hdr_restore = _win_hdr_restore
+
+
 winhdr.set_hdr = _switch_hdr
 M._present_plan = lambda self: (1, None)
 M.open_pip, M.close_pip = _open_pip, _close_pip
@@ -681,7 +716,9 @@ def _close_event(self, e):
         pt.goodbye()
     elif pt is not None and not pt.may_close():
         return e.ignore()
+    self._closing_ds = True
     _orig_close_event(self, e)
+    self._closing_ds = e.isAccepted()
     if e.isAccepted() and pt is not None and pt.running():       # de tweede ZoomTV mee dicht, en zijn favorieten nog opslaan
         pt.close(wait=8)
         try:
@@ -720,6 +757,7 @@ def _play(self, *a, **k):
     if not _may(self):
         return None
     _free_account(self)
+    _tell_hdr(self)
     return _orig_play(self, *a, **k)
 
 
@@ -728,6 +766,7 @@ def _play_vod(self, url, *a, **k):
         if not _may(self):
             return None
         _free_account(self)
+    _tell_hdr(self)
     return _orig_play_vod(self, url, *a, **k)
 
 

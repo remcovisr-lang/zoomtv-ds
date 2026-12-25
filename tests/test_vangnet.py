@@ -132,5 +132,16 @@ class Rest(unittest.TestCase):
         self.assertNotIn("geheim", got[0])
 
 
+class Redder(unittest.TestCase):
+    def test_wanneer(self):
+        from dsengine import must_rescue as m
+        self.assertFalse(m("suspend", 2, 0, 0))
+        self.assertTrue(m("suspend", 3, 0, 0))
+        self.assertFalse(m("load", 30, 0, 0))            # langzaam openen, venster doet het gewoon: laten gaan
+        self.assertFalse(m("load", 0, 0, 30))            # alleen het venster bezig: niet de schuld van de speler
+        self.assertTrue(m("place", 8, 0, 9))
+        self.assertTrue(m("", 0, 8, 9))
+
+
 if __name__ == "__main__":
     unittest.main()
