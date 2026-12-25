@@ -141,6 +141,8 @@ class Redder(unittest.TestCase):
         self.assertFalse(m("load", 0, 0, 30))            # alleen het venster bezig: niet de schuld van de speler
         self.assertTrue(m("place", 8, 0, 9))
         self.assertTrue(m("", 0, 8, 9))
+        self.assertFalse(m("suspend", 0, 0, 0, 1.0))
+        self.assertTrue(m("suspend", 0, 0, 0, 1.6))      # beeld verborgen: eerder ingrijpen
 
 
 if __name__ == "__main__":

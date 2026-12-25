@@ -316,5 +316,11 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   34 inch 500 nits, 27 inch 800 nits). Terug: `restore default settings.bat` in de madVR-map.
 - Gebouwd en uitgegeven 25-12-2026 15:45. Nog te bevestigen door de gebruiker: geluid op beide schermen, geen vastloper meer bij HDR op het andere scherm.
 
-## Na 1.4.4 (nog niet uitgegeven)
+## 1.4.5 (25-12-2026)
 - updater: versie-info eerst via de GitHub-API (gewone adres liep in Amsterdam ruim 5 min achter), en geen "bijgewerkt" meer als er niets te lezen viel.
+- HDR die in Windows al aan stond blijft aan, ook bij gewoon beeld (`_hdr_users`; melding 15:52 "hdr op 2de scherm viel ook weer af"). ZoomTV zet alleen
+  uit wat het zelf aanzette. `hdr_zelf` onthoudt het scherm waar ZoomTV HDR aanzette, zodat het na een harde stop toch weer uitgaat.
+- Film zonder opgave van beeldtype (10 bit HEVC): hint "sdr?" = Windows vooraf goed; blijkt het toch HDR dan kan dat nog.
+- Alle 3 vastlopers bij "suspend" waren met verborgen beeld (15:22, 15:25, 15:30), 6x zichtbaar ging goed; los nagemeten lukt het niet na te spelen
+  (verborgentest speelt zonder tweede ZoomTV). Daarom bij verborgen beeld al na 1,5 s ingrijpen (`_let_go`), niet tijdens een opname.
+- Diagnose 1.4.4 (15:51): geen vastloper.

@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QSize
 
 import vangnet
 
-DS_VERSION = "1.4.4"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
+DS_VERSION = "1.4.5"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
 APP_NAME = "ZoomTV DS"   # ZoomTV DS: eigen instellingenmap (%APPDATA%\ZoomTV DS)
 APP_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 RES_DIR = getattr(sys, "_MEIPASS", APP_DIR)
@@ -39,7 +39,7 @@ DEFAULTS = dict(
     win_geometry="", win_state="normal", start_mode="window",
     history=[], vod_pos={}, vod_watched=[],
     hwdec_mode="", quality="hoog", mpv_extra="",
-    oled_protect=True, blank_after_min=5, win_hdr_auto=False, hdr_profile="", hdr_follow_msi=True, media_dirs=[], tmdb_key="", hdr_passthrough=False, audio_norm=False, audio_night=False, sound_both=False,
+    oled_protect=True, blank_after_min=5, win_hdr_auto=False, hdr_profile="", hdr_follow_msi=True, media_dirs=[], tmdb_key="", hdr_passthrough=False, audio_norm=False, audio_night=False, sound_both=False, hdr_zelf="",
     osd_opaque=False, clean_names=True, update_check=True, lists=[], epg_map={}, remote_on=False, remote_token="", live_layout="gids", start_tv_first=False, ui_scale=1.0, mouse_cm=3, os_key="", os_user="", os_pass="", os_lang="nl", sub_size=1, sub_style=0, sub_pos=0, sub_auto_nl=True, bar_bottom=True, bar_zone_cm=3, list_zone_cm=3, audio_out="auto-safe", alang="", resume_last=False, accounts=[], account=0, guide_scale=1.3, guide_scale_fs=1.75, group_sort="az", group_first="NL",
     osd_layout={}, bar_order=[], bar_hidden=[], vsplit=None, overlay_w=0, preview_controls=True, banner_desc=True, auto_4k=True, hdr_flip=False, render_cap=True, audio_device="auto", audio_dev_mode={}, audio_recent=[],
     overlay_opacity=0.96,

@@ -21,7 +21,7 @@ ENV, ENV_SCREEN = "ZOOMTVDS_SCHERM2", "ZOOMTVDS_SCHERMNAAM"          # naam van 
 SECOND = bool(os.environ.get(ENV))
 # wat de tweede zelf onthoudt; de rest volgt steeds de eerste (thema, accounts, lijsten, ondertitelstijl, ...)
 OWN = ("volume", "win_geometry", "zoom_default", "superzoom_strength", "superzoom_crop", "ds_renderer", "osd_layout", "recordings", "ttx_mix",
-       "audio_device", "audio_recent", "hdr_mode", "win_hdr_auto")     # elk scherm zijn eigen HDR-keuze: ze kunnen niet hetzelfde
+       "audio_device", "audio_recent", "hdr_mode", "win_hdr_auto", "hdr_zelf")     # elk scherm zijn eigen HDR-keuze: ze kunnen niet hetzelfde
 
 
 def ident(a):

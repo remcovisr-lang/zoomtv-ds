@@ -1013,8 +1013,11 @@ class _Engine:
     # ---- HDR van Windows alvast goed zetten, vóór het beeld er is
     def hdr_hint(self, seq, kind):
         """De kop van de film vertelt al of het HDR is: ZoomTV zet Windows om terwijl LAV nog aan het openen is."""
-        self.hdr_kind = "bt.1886" if kind == "sdr" else kind   # uit de stream zelf; geldt voor de hele film/zender
-        self.log(f"DS: beeldtype uit de stream: {kind}")
+        # Uit de stream zelf: geldt voor de hele film/zender. "sdr?" = de film zegt niets: Windows alvast op gewoon beeld (anders gebeurde dat
+        # pas na 15 s, en dan stonden beide schermen 5 s stil, 25-12-2026 15:50), maar blijkt het toch HDR, dan mag dat nog.
+        self.hdr_kind = {"sdr": "bt.1886", "sdr?": ""}.get(kind, kind)
+        self.log(f"DS: beeldtype uit de stream: {'niet opgegeven, dus gewoon' if kind == 'sdr?' else kind}")
+        kind = kind.rstrip("?")
         if kind == "sdr" and not self.hdr_on:
             return
         self._hdr_ev.clear()
@@ -1751,9 +1754,12 @@ class HangGuard:
         return ""
 
 
-def must_rescue(job, still, quiet, gui):
+def must_rescue(job, still, quiet, gui, hidden=0.0):
     """Moet de speler nu weg, ook als het venster van ZoomTV zelf niets meer doet? (25-12-2026 15:22: madVR liet het scherm niet
-    los, het venster wachtte op madVR, en de bewaking zat in datzelfde venster.) Alles in seconden; gui = venster staat al stil."""
+    los, het venster wachtte op madVR, en de bewaking zat in datzelfde venster.) Alles in seconden; gui = venster staat al stil, hidden = zo
+    lang wacht het loslaten al terwijl het beeld verborgen is (menu): 3 van de 3 vastlopers waren zo, en normaal duurt loslaten 0,3 s."""
+    if hidden >= 1.5:
+        return f"madVR laat het scherm niet los (beeld verborgen, {hidden:.1f} s)"
     if job == "suspend" and still >= 3:
         return f"madVR laat het scherm niet los ({still} s)"
     if gui >= 8 and (still >= 8 or quiet >= 8):
@@ -1777,7 +1783,7 @@ class DSPlayer:
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded, self._sound = {}, False, {}
         self._guard, self._ending = HangGuard(), False
-        self._step = ""
+        self._step, self._let_go = "", 0            # _let_go: sinds wanneer 'suspend' loopt met verborgen beeld
         self._gui_t = self._pulse_t = self._seen_t = time.time()      # laatste teken van leven: venster, speler, de redder zelf
         self._still, self._stills = None, []        # beeld stond stil; wanneer dat eerder gebeurde
         self.on_lost = None                         # on_lost(): speler onverwacht weg (gecrasht of vastgelopen); vanuit de leesthread
@@ -1821,14 +1827,16 @@ class DSPlayer:
             p, now = self._proc, time.time()
             if now - self._seen_t > 3:               # pc sliep: tellers opnieuw
                 self._gui_t = self._pulse_t = now
+                self._let_go = now if self._let_go else 0
             self._seen_t = now
             if p is None or p.poll() is not None or not self._guard.known:
                 self._pulse_t = now
                 continue
-            why = must_rescue(self._guard.job, self._guard.still, now - self._pulse_t, now - self._gui_t)
+            wait = now - self._let_go if self._let_go and not self.cached("ds-suspended")[1] and not self._opts.get("stream-record") else 0
+            why = must_rescue(self._guard.job, self._guard.still, now - self._pulse_t, now - self._gui_t, wait)
             if why and not self._ending:
                 self.log(f"DS: {why}{', bij ' + self._step if self._step else ''}: speler opnieuw starten")
-                self._guard = HangGuard()
+                self._guard, self._let_go = HangGuard(), 0
                 try:
                     p.kill()
                 except Exception as e:
@@ -1941,6 +1949,8 @@ class DSPlayer:
 
     def _send(self, job):
         p = self._proc
+        if job[0] in ("suspend", "resume", "load", "quit"):
+            self._let_go = time.time() if job[0] == "suspend" and not self._cache.get("idle-active") and not self.video.isVisible() else 0
         if p is None or p.poll() is not None:
             if job and job[0] in ("load", "quit"):
                 if job[0] == "quit":

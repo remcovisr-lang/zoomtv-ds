@@ -176,8 +176,7 @@ class MkvSubs:
                 if kind is None and f.get(0x86, b"").startswith(b"V_MPEGH/ISO/HEVC"):    # niet in de kop: uit het beeld zelf
                     import hevcinfo
                     kind = hevcinfo.from_hvcc(f.get(0x63A2, b""))
-                if kind:
-                    self.on_hdr(kind)
+                self.on_hdr(kind or "sdr?")                                  # nergens opgegeven: bijna altijd gewoon beeld
             if _uint(f.get(0x83, b"")) != 0x11:
                 continue
             codec = f.get(0x86, b"").rstrip(b"\0").decode("ascii", "replace")
@@ -267,7 +266,7 @@ class _MkvReader:
         if kind is False and len(self.head) < 6_000_000:
             return                                   # nog te weinig
         self.head = None
-        if kind:
+        if kind:                                     # None: kop staat achteraan, komt straks nog
             self.c.told = True
             self.c.on_hdr(kind)
 

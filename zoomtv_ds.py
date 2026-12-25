@@ -614,9 +614,37 @@ def _switch_hdr(dev, on):
 _orig_hdr_auto = M._win_hdr_auto
 
 
+def _hdr_note(self):
+    """Onthouden op welk scherm ZoomTV zelf HDR heeft aangezet, ook als het daarna hard wordt afgesloten."""
+    dev = next((d for d, was in self._hdr_initial.items() if not was and self.player and self.player.hdr_on), "")
+    if dev != (self.s.get("hdr_zelf") or ""):
+        self.s["hdr_zelf"] = dev
+        self.save_now()
+
+
+def _hdr_users(self):
+    """Stond Windows-HDR op dit scherm al aan voordat ZoomTV eraan kwam? Dan is dat de keuze van de gebruiker en blijft het aan, ook bij
+    gewoon beeld (melding 25-12-2026 15:52: HDR viel op de 27 inch steeds uit). ZoomTV zet alleen uit wat het zelf heeft aangezet."""
+    dev = self._hdr_screen(time.time())
+    if dev == self.s.get("hdr_zelf"):                # vorige keer door ZoomTV aangezet en niet netjes afgesloten: gewoon weer uit
+        self._hdr_initial.setdefault(dev, False)
+    if dev in self._hdr_initial:
+        return bool(self._hdr_initial[dev])
+    key = (self.player._seq, dev)
+    if getattr(self, "_hdr_own", (None, False))[0] != key:
+        st = winhdr.state(dev)
+        self._hdr_own = (key, bool(st and st[1]))
+        if self._hdr_own[1]:
+            ds_log(f"HDR van Windows op {dev} stond al aan: blijft aan, ook bij gewoon beeld")
+    return self._hdr_own[1]
+
+
 def _win_hdr_auto(self, is_hdr):
     """Als ZoomTV, maar vlotter terug naar gewoon beeld: 3 s i.p.v. 15 s, en na stoppen 5 s i.p.v. 60 s."""
     if self.prop("ds-opening") or getattr(self, "_hdr_busy", False):
+        return
+    if not is_hdr and self.player and winhdr.AVAILABLE and self.s.get("win_hdr_auto") and not self.video.idle and _hdr_users(self):
+        self._sdr_since = None
         return
     pt = getattr(self, "_partner", None)
     if not is_hdr and self.video.idle and pt is not None and pt.link is not None and pt.other.get("beeld"):
@@ -643,6 +671,7 @@ def _win_hdr_auto(self, is_hdr):
         ds_log(f"HDR: {'HDR' if is_hdr else 'gewoon'} beeld op {self._hdr_dev}, Windows stond al goed ({winhdr.LAST})")
     if self._hdr_changed:
         self._hdr_last = [seq, want, self._hdr_dev, False]
+        _hdr_note(self)
 
 
 def _on_hdr(self, kind):
@@ -651,12 +680,14 @@ def _on_hdr(self, kind):
         return QTimer.singleShot(100, lambda: _on_hdr(self, kind))
     self._hdr_changed = False
     try:
-        if (self.s.get("hdr_mode") or "auto") != "uit" and (kind != "sdr" or self.player.hdr_on):
+        keep = kind == "sdr" and winhdr.AVAILABLE and self.s.get("win_hdr_auto") and _hdr_users(self)
+        if not keep and (self.s.get("hdr_mode") or "auto") != "uit" and (kind != "sdr" or self.player.hdr_on):
             self._hdr_early = True
             if kind == "sdr":
                 self._sdr_since = time.time() - 16
             _orig_hdr_auto(self, kind != "sdr")
             if self._hdr_changed:
+                _hdr_note(self)
                 self._hdr_last = [self.player._seq, kind != "sdr", self._hdr_dev, False]
     finally:
         self._hdr_early = False
@@ -681,7 +712,10 @@ def _tell_hdr(self):
     p = self.player
     if not p or not winhdr.AVAILABLE or not self.s.get("win_hdr_auto") or (self.s.get("hdr_mode") or "auto") == "uit":
         return
-    st = winhdr.state(self._hdr_screen(time.time()))
+    dev = self._hdr_screen(time.time())
+    if dev == self.s.get("hdr_zelf"):                # zie _hdr_users
+        self._hdr_initial.setdefault(dev, False)
+    st = winhdr.state(dev)
     if st is not None and bool(st[1]) != getattr(self, "_hdr_told", None):
         self._hdr_told = bool(st[1])
         ds_log(f"HDR van Windows op {self._hdr_dev} staat {'aan' if st[1] else 'uit'}")
@@ -704,6 +738,9 @@ def _win_hdr_restore(self, only=None):
             QApplication.processEvents()
             time.sleep(0.01)
     _orig_hdr_restore(self, only)
+    if self.s.get("hdr_zelf") and self.s["hdr_zelf"] not in self._hdr_initial:
+        self.s["hdr_zelf"] = ""
+        self.save_now()
 
 
 M.win_hdr_restore = _win_hdr_restore
