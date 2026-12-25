@@ -172,7 +172,7 @@ class Tap:
     def __init__(self, X, opts, log):
         self.X, self.I, self.log = X, _ifaces(X), log
         self.loud, self.delay = Loud(opts.get("norm"), opts.get("night")), int(opts.get("delay", 0) * 1e7)
-        self.fmt, self.errors, self.grab = None, 0, None
+        self.fmt, self.errors, self.grab, self.skipped = None, 0, None, 0
 
     def set(self, opts):
         self.loud.norm, self.loud.night = bool(opts.get("norm")), bool(opts.get("night"))
@@ -260,6 +260,12 @@ class Tap:
             a, b = LL(), LL()
             if s.GetTime(ctypes.byref(a), ctypes.byref(b)) == 0:
                 a.value, b.value = a.value + self.delay, b.value + self.delay
+                if self.delay < 0 and a.value < 0:       # eerder: het begin overslaan, anders speelt de geluidskaart dat gewoon af
+                    s.SetActualDataLength(0)
+                    a.value = b.value = 0
+                    s.SetTime(ctypes.byref(a), ctypes.byref(b))
+                    self.skipped += 1
+                    return
                 s.SetTime(ctypes.byref(a), ctypes.byref(b))
         if self.fmt and (self.loud.norm or self.loud.night):
             p, n = ctypes.c_void_p(), s.GetActualDataLength()

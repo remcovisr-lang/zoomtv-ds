@@ -842,6 +842,8 @@ class _Graph:
             r = self.tap.loud.report()
             if r and (self.tap.loud.norm or self.tap.loud.night):
                 self.log(f"DS: geluid gemiddeld {r[0]:.0f} dB, na aanpassen {r[1]:.0f} dB")
+            if self.tap.delay:
+                self.log(f"DS: geluid {self.tap.delay / 1e4:+.0f} ms, {self.tap.skipped} blokjes overgeslagen, {self.tap.errors} fouten")
             self.tap.close()
         self.tap = self.sound_dev = None
         self.mc = self.ev = self.ms = self.audio = self.bv = self.ss = self.vw = self.src = self.graph = None
