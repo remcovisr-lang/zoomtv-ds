@@ -7,7 +7,6 @@ regelt beeld en HDR zelf, met de instellingen die je ook in MPC-HC gebruikt.
 
 Instellingen: %APPDATA%\\ZoomTV DS (bij de eerste start overgenomen van ZoomTV)."""
 import os
-import re
 import shutil
 import sys
 import threading
@@ -615,16 +614,6 @@ def _switch_hdr(dev, on):
 _orig_hdr_auto = M._win_hdr_auto
 
 
-HDR_NAME = re.compile(r"(?<![A-Za-z])(HDR(10)?\+?|HLG|Dolby[ ._-]?Vision|DoVi)(?![A-Za-z])", re.I)
-
-
-def _named_hdr(self):
-    """Noemt de titel of zendernaam HDR? Sommige providers laten de HDR-gegevens uit het bestand weg (25-12-2026 16:21)."""
-    v = self.vod
-    c = self.channels[self.current] if v is None and self.current is not None and self.current < len(self.channels) else None
-    return bool(HDR_NAME.search(str(v.get("title") if v else c.name if c else "")))
-
-
 def _hdr_note(self):
     """Onthouden op welk scherm ZoomTV zelf HDR heeft aangezet, ook als het daarna hard wordt afgesloten."""
     dev = next((d for d, was in self._hdr_initial.items() if not was and self.player and self.player.hdr_on), "")
@@ -693,11 +682,7 @@ def _on_hdr(self, kind):
     if getattr(self, "_hdr_busy", False):            # er wordt al omgeschakeld
         return QTimer.singleShot(100, lambda: _on_hdr(self, kind))
     self._hdr_changed = False
-    if kind == "sdr?":
-        kind = "sdr"
-        if _named_hdr(self):
-            kind = "pq"
-            ds_log("HDR: het bestand zegt niets, maar de titel noemt HDR: HDR gaat aan")
+    kind = kind.rstrip("?")
     try:
         keep = kind == "sdr" and winhdr.AVAILABLE and self.s.get("win_hdr_auto") and _hdr_users(self)
         if not keep and (self.s.get("hdr_mode") or "auto") != "uit" and (kind != "sdr" or self.player.hdr_on):

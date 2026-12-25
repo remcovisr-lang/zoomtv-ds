@@ -338,7 +338,7 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 
 ## 1.4.7 (25-12-2026): HDR herkennen als het bestand er niets over zegt
 - Melding 16:21: HDR ging op de 27 inch niet vanzelf aan bij een HDR-film (1080p, "niet opgegeven"); met HDR handmatig aan in Windows liep het goed.
-- Nu ook HDR bij: brede kleuren BT.2020 met 10 bit, HDR-gegevens of Dolby Vision in de mkv-kop, HDR-gegevens in het eerste beeld (`from_sei`), en anders
-  als de titel of zendernaam HDR/HLG/Dolby Vision noemt (`_named_hdr`). In het logboek staat "beeldspoor ..." met wat het bestand opgeeft.
+- Nu ook HDR bij: brede kleuren BT.2020 met 10 bit, HDR-gegevens of Dolby Vision in de mkv-kop, HDR-gegevens in het eerste beeld (`from_sei`).
+  Bewust NIET op titel: de film uit de melding bleek toch geen HDR (gebruiker 16:26), ZoomTV had het dus goed. In het logboek staat "beeldspoor ..." met wat het bestand opgeeft.
 - Zet de gebruiker HDR zelf aan in Windows terwijl ZoomTV loopt, dan blijft dat vanaf de volgende film staan (`_tell_hdr`).
 - Let op: krijgt madVR van LAV te horen dat het gewoon beeld is, dan rekent madVR het ook zo om. Dat staat dan als "let op" in het logboek.
