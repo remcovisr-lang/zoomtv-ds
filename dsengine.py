@@ -95,6 +95,11 @@ def _com():
         COMMETHOD([], HRESULT, "RepaintVideo"),
     ]
 
+    class IQualProp(IUnknown):                          # hoeveel beelden echt getekend zijn (madVR, MPC VR en EVR)
+        _iid_ = GUID("{1BD0ECB0-F8E2-11CE-AAC6-0020AF0B99A3}")
+        _methods_ = [COMMETHOD([], HRESULT, n, (["out"], POINTER(ctypes.c_int))) for n in
+                     ("get_FramesDroppedInRenderer", "get_FramesDrawn", "get_AvgFrameRate", "get_Jitter", "get_AvgSyncOffset", "get_DevSyncOffset")]
+
     class IMadVRExternalPixelShaders(IUnknown):         # mvrInterfaces.h (MPC-HC)
         _iid_ = GUID("{B6A6D5D4-9637-4C7D-AAAE-BC0B36F5E433}")
         _methods_ = [COMMETHOD([], HRESULT, "ClearPixelShaders", (["in"], ctypes.c_int)),
@@ -214,7 +219,7 @@ def _com():
 
     _ifaces = dict(IMadVRExternalPixelShaders=IMadVRExternalPixelShaders, IMadVRCommand=IMadVRCommand,
                    IExFilterConfig=IExFilterConfig, IBasicVideo2=IBasicVideo2,
-                   comtypes=comtypes, GUID=GUID, IUnknown=IUnknown, IPin=IPin, IBaseFilter=IBaseFilter,
+                   IQualProp=IQualProp, comtypes=comtypes, GUID=GUID, IUnknown=IUnknown, IPin=IPin, IBaseFilter=IBaseFilter,
                    IGraphBuilder=IGraphBuilder, IFileSourceFilter=IFileSourceFilter, IMediaSeeking=IMediaSeeking,
                    IAMStreamSelect=IAMStreamSelect, FILTER_INFO=FILTER_INFO, AM_MEDIA_TYPE=AM_MEDIA_TYPE, quartz=quartz,
                    IMFGetService=IMFGetService, IMFVideoDisplayControl=IMFVideoDisplayControl)
@@ -750,6 +755,15 @@ class _Graph:
             self.shader_key = key                       # niet eindeloos opnieuw proberen
             self.log(f"DS: Superzoom-shader mislukt ({e})")
 
+    def drawn(self):
+        """Aantal beelden dat de weergave echt getekend heeft, of None als dat niet te vragen is."""
+        try:
+            if getattr(self, "_qual", None) is None:
+                self._qual = self.rend.QueryInterface(_com()["IQualProp"])
+            return int(self._qual.get_FramesDrawn())
+        except Exception:
+            return None
+
     def diag(self, when):
         """Waar staat het madVR-venster? (voor 'geen beeld'-gevallen)"""
         try:
@@ -847,7 +861,7 @@ class _Graph:
             self.tap.close()
         self.tap = self.sound_dev = None
         self.mc = self.ev = self.ms = self.audio = self.bv = self.ss = self.vw = self.src = self.graph = None
-        self.evr = self.shaders = self.cmd = self.rend = None
+        self.evr = self.shaders = self.cmd = self._qual = self.rend = None
         gc.collect()
         if self.evr_hwnd:
             ctypes.windll.user32.DestroyWindow(c_void_p(self.evr_hwnd))
@@ -1387,6 +1401,23 @@ class _Engine:
             self._lag_t = now + 600
             self.log(f"DS: voorraad {margin:.1f} s (beeld {lv.index.now - pos:.1f} s)")
 
+    STILL = 6.0                                      # zo lang geen nieuw beeld terwijl de tijd wel doorloopt = beeld vastgelopen
+
+    def _check_still(self, g, now, pos, paused):
+        """Loopt het beeld nog? madVR kan stil blijven staan terwijl geluid en klok gewoon doorlopen (25-12-2026: HDR op twee
+        schermen). ZoomTV krijgt dan "still" en start de speler opnieuw."""
+        n = g.drawn()
+        self.set(**{"ds-drawn": n})
+        st = getattr(self, "_still", None)
+        if st is None or st[0] is not g or n is None or paused or pos is None or n != st[1] or self.refill.since:
+            self._still = [g, n, now, pos]
+            return
+        if now - st[2] > self.STILL and pos - st[3] > self.STILL * 0.7 and n > 100:      # radio met een stilstaand plaatje: nooit
+            self.log(f"DS: beeld staat {now - st[2]:.0f} s stil terwijl de film doorloopt ({n} beelden getekend, {self.renderer})")
+            g.diag("beeld stil")
+            self._still = None
+            self.send({"still": self.renderer})
+
     def poll(self):
         g = self.g
         if g is None:
@@ -1453,6 +1484,7 @@ class _Engine:
             r = tap.loud.report(False)
             if r:
                 self.set(**{"audio-level": [round(r[0], 1), round(r[1], 1)]})
+        self._check_still(g, now, pos, paused)
         stalled = bool(self.refill.since) or not paused and pos is not None and now - self._last_pos_t > 1.5
         self.set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled, "paused-for-cache": stalled})
         try:                                             # beeldmaat (net) bekend of veranderd: opnieuw plaatsen
@@ -1709,6 +1741,7 @@ class DSPlayer:
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded, self._sound = {}, False, {}
         self._guard, self._ending = HangGuard(), False
+        self._still, self._stills = None, []        # beeld stond stil; wanneer dat eerder gebeurde
         self.on_lost = None                         # on_lost(): speler onverwacht weg (gecrasht of vastgelopen); vanuit de leesthread
         self.on_text = None                         # on_text(tekst, ms): korte melding in beeld
         self.on_hdr, self.hdr_on = None, False      # on_hdr("pq"/"hlg"/"sdr"): beeldtype al bekend tijdens het openen
@@ -1748,6 +1781,15 @@ class DSPlayer:
         if self._ending or p is None or p.poll() is not None:
             return
         why = self._guard.step(bool(self._cache.get("ds-opening")))
+        still, self._still = self._still, None
+        if still and not why and self.video.isVisible() and not self.video.window().isMinimized():
+            why = "beeld staat stil"
+            self._stills = [t for t in self._stills if time.time() - t < 1800] + [time.time()]
+            if len(self._stills) > 1 and self._renderer == "madvr":        # madVR loopt hier steeds vast: voor nu de andere
+                self._renderer = "mpcvr"
+                self.log("DS: madVR staat steeds stil, tot de volgende start MPC Video Renderer")
+                if self.on_text:
+                    self.on_text("madVR liep vast. MPC Video Renderer wordt nu gebruikt.", 6000)
         if not why:
             return
         self.log(f"DS: speler vastgelopen ({why}): opnieuw starten")
@@ -1802,6 +1844,9 @@ class DSPlayer:
                     self._cache.update(d["state"])
                     if "time-pos" in d["state"]:
                         self._pos_t = time.time()
+            elif "still" in d:
+                if proc is self._proc:
+                    self._still = d["still"]                # _guard_step (hoofdthread) handelt het af
             elif "pulse" in d:
                 if proc is self._proc:
                     self._guard.pulse(*d["pulse"])

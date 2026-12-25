@@ -591,8 +591,10 @@ def _win_hdr_auto(self, is_hdr):
             last[3] = True
             ds_log(f"HDR: beeldtype versprong naar gewoon, HDR blijft aan")
         return
-    self._hdr_changed = False
+    self._hdr_changed, before = False, getattr(self, "_hdr_done", None)
     _orig_hdr_auto(self, is_hdr)
+    if getattr(self, "_hdr_done", None) != before and not self._hdr_changed:
+        ds_log(f"HDR: {'HDR' if is_hdr else 'gewoon'} beeld op {self._hdr_dev}, Windows stond al goed ({winhdr.LAST})")
     if self._hdr_changed:
         self._hdr_last = [seq, want, self._hdr_dev, False]
 
