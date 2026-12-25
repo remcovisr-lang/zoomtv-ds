@@ -47,6 +47,7 @@ import zoomtv as Z                                  # noqa: E402
 import dsengine                                     # noqa: E402
 import scherm2                                      # noqa: E402
 import tsrelay                                      # noqa: E402,F401  (snelle adressen, ook voor lijsten en gids)
+import vangnet                                      # noqa: E402
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
@@ -69,6 +70,7 @@ def ds_log(text):
 class _HdrSignal(QObject):
     kind = Signal(str)
     text = Signal(str, int)
+    lost = Signal()
 
 
 class _NoMpv:
@@ -83,6 +85,14 @@ class _NoMpv:
 def init_player(self):
     os.makedirs(config.SETTINGS_DIR, exist_ok=True)
     ds_log(f"===== ZoomTV DS {Z.APP_VERSION} gestart{' (geïnstalleerd)' if FROZEN else ''}{' op scherm 2' if scherm2.SECOND else ''} =====")
+    vangnet.note = self._log_note
+    for n in vangnet.notes:
+        self._log_note(n)
+    if vangnet.restored:
+        QTimer.singleShot(3000, lambda: self.osd(f"Je instellingen waren beschadigd.\nDe reservekopie van {vangnet.restored} is teruggezet.", 10000))
+    elif vangnet.notes:
+        QTimer.singleShot(3000, lambda: self.osd("Je instellingen waren beschadigd en konden niet worden hersteld.\n"
+                                                 "Heb je een back-up, zet die dan terug via ZoomTV > Account en zenders.", 12000))
     self.player = dsengine.DSPlayer(self.video, ds_log, self.s.get("ds_renderer") or "madvr")
     self.player.subs.auto_nl = lambda: bool(self.s.get("sub_auto_nl", True))
     import dssubs
@@ -98,16 +108,18 @@ def init_player(self):
     sc.activated.connect(self._ttx.toggle)
     self._hdr_signal.text.connect(self._msg_osd.message)
     self.player.on_text = self._hdr_signal.text.emit
+    self._hdr_signal.lost.connect(lambda: _on_lost(self))
+    self.player.on_lost = self._hdr_signal.lost.emit
     self.player.warm(self.s.get("xt_server"))
     self._sync_iv, self._flip_on, self._flip_busy = 1, False, None
     try:
         self.player["volume"] = int(self.s["volume"])
     except Exception:
-        pass
+        vangnet.quiet()
     try:
         self.windowHandle().screenChanged.connect(lambda *_: QTimer.singleShot(800, self._zoom_for_screen))
     except Exception:
-        pass
+        vangnet.quiet()
     self._partner = scherm2.Partner(self, ds_log)
     if scherm2.SECOND:                               # begint stil: het grote scherm heeft het geluid
         self.player["mute"] = True
@@ -152,7 +164,9 @@ def _awake_state(self):
     w = _second(self)
     if w is not None and w.want:
         return "beeld"
-    if playing and not paused or any(r["status"] == "bezig" for r in self.recs):
+    nxt = getattr(self, "_next_rec", None)
+    if playing and not paused or any(r["status"] == "bezig" for r in self.recs) \
+            or nxt and self.s.get("rec_wake", True) and 0 < nxt - time.time() < 300:    # net gewekt voor een opname: wakker blijven
         return "pc"
     return ""
 
@@ -227,6 +241,31 @@ for _name in ("update_vsr", "_flip_tick", "_apply_shaders", "_after_win_hdr", "_
               "_kick_video"):
     if hasattr(M, _name):
         setattr(M, _name, _nothing)
+def _on_lost(self):
+    """Speler onverwacht weg. Live tv herstelt zichzelf (gewone herverbinding); een film gaat hier verder waar hij was."""
+    v = self.vod
+    self._log_note(f"speler onverwacht gestopt tijdens {'film' if v else 'live' if self.want_play else 'niets'}: opnieuw gestart")
+    if v is None:
+        return
+    v["lost"] = v.get("lost", 0) + 1
+    if v["lost"] > 3:                                # deze film krijgt de speler steeds stuk: niet eindeloos blijven proberen
+        self.vod = None
+        self.osd("Deze titel kan nu niet worden afgespeeld.\nProbeer het later opnieuw.", 8000)
+        return self.exit_player() if self.player_mode else None
+    pos = int(v.get("last_pos") or v.get("resume") or 0)
+    for k in ("running", "first_pos_at", "seek_target"):
+        v.pop(k, None)
+    v.update(seek_to=pos if pos > 5 else None, seen=None, started=time.time() + 3, moved=time.time() + 3)
+    self.osd("Afspelen wordt hervat…", 3000)
+
+    def again():
+        if self.vod is v:
+            v["started"] = v["moved"] = time.time()
+            self.player["pause"] = False
+            self.player.play(v["url"])
+    QTimer.singleShot(1200, again)
+
+
 _orig_vod_watchdog = M._vod_watchdog
 
 

@@ -270,3 +270,13 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   gebleven, want dat veld kiest een sortering. Technische foutdetails gaan via `_log_err` naar fouten.log (adressen worden weggelaten). De Ctrl+J-afvanger is weg.
   Nieuwe teksten: volg het tabblad Schrijfwijze (verwijderen, herstellen, geluid, beeld-in-beeld, tv-gids, geen emoji, geen techniek in beeld).
 - 1.4.0 uitgegeven 25-12, 02:00. Startcontrole goed. Nog niet door de gebruiker bekeken op zijn pc. Volgende stap: 2 (Engels, met taalkeuze).
+
+## 1.4.1 (25-12-2026, 02:25): vangnet (stabiliteit)
+- `vangnet.py`: instellingen met fsync opslaan, vorige stand + 7 dagkopieën in `reservekopie\`; een beschadigde settings.json wordt vanzelf hersteld
+  (het kapotte bestand blijft als `settings.json.beschadigd`). Verder schijfruimte (waarschuwen onder 2 GB, stoppen onder 500 MB), `WakeTimer` en `quiet()`.
+- Vastgelopen speler: `Pulse` (in het speler-proces, elke seconde) en `HangGuard` (ZoomTV): 8 s niets gehoord, 15 s hoofdlus stil, of 45 s bij openen e.d.
+  -> speler afbreken, daarna start hij opnieuw. Een film gaat verder waar hij was (`_on_lost`); voorheen zag ZoomTV een crash als "film afgelopen".
+- Opnames: pc wekken 2 min vooraf (instelling `rec_wake`, standaard aan) en wakker houden tot de opname begint. ZoomTV moet draaien.
+- `vangnet.quiet()` in 66 voorheen stille excepts: één regel per plek in fouten.log, begint met "stil:", zonder adressen.
+- Tests: tests/test_vangnet.py. `dshost --controle` (bij het bouwen) kijkt nu ook naar "pc wekken" en "levensteken".
+- Nog niet op de pc bewezen: echt wekken uit slaap, en een echte vastloper van madVR.

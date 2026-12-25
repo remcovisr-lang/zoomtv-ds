@@ -7,6 +7,7 @@ knoppen (zappen, volume, pauze, volledig beeld, zoom) en de zenderlijst met zoek
 Veilig: alleen bereikbaar in je eigen netwerk, en alleen met de geheime code (k=…) uit het adres.
 Staat standaard uit. Windows vraagt de eerste keer of ZoomTV het netwerk mag gebruiken: kies 'Privé netwerk'.
 """
+import vangnet
 import hmac
 import json
 import socket
@@ -228,7 +229,7 @@ class RemoteServer:
                 self.httpd.shutdown()
                 self.httpd.server_close()
             except Exception:
-                pass
+                vangnet.quiet()
         self.httpd = None
 
     # ---------------------------------------------------------------- gegevens (alleen lezen)
@@ -245,7 +246,7 @@ class RemoteServer:
                     sub += f"  ·  straks {nxt[0].astimezone():%H:%M} {nxt[2]}"
                 return {"ok": True, "title": f"{c.number}  {c.name}", "sub": sub}
         except Exception:
-            pass
+            vangnet.quiet()
         return {"ok": True, "title": "", "sub": ""}
 
     def channels(self):

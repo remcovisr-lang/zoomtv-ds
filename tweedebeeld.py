@@ -2,6 +2,7 @@
 
 Heeft een eigen speler-proces en een eigen account: met twee providers kijk je dus twee zenders zonder dat ze elkaar de
 verbinding afpakken. Het venster is volledig los te bedienen (zenderlijst, zappen, geluid)."""
+import vangnet
 import datetime as dt
 import sys
 import threading
@@ -876,7 +877,7 @@ class SecondWindow(QWidget):
                 xt = core.Xtream(a["xt_server"], a["xt_user"], a["xt_pass"], a.get("user_agent") or None)
                 self.epg_got.emit(c.url, core.now_next_from(xt.short_epg(c.stream_id)))
             except Exception:
-                pass
+                vangnet.quiet()
         threading.Thread(target=work, daemon=True, name="gids-2").start()
 
     def _on_epg(self, url, prog):
@@ -927,7 +928,7 @@ class SecondWindow(QWidget):
         try:
             self.main.player["mute"] = on
         except Exception:
-            pass
+            vangnet.quiet()
 
     def set_sound(self, on):
         if self.player is not None:
@@ -986,4 +987,4 @@ class SecondWindow(QWidget):
             try:
                 self.main.player["mute"] = False
             except Exception:
-                pass
+                vangnet.quiet()

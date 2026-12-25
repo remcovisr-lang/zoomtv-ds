@@ -1,5 +1,6 @@
 """ZoomTV - back-up maken en terugzetten: accounts, favorieten, groepen, indeling, opnamelijst, herinneringen
 en alle instellingen in één .zip-bestand."""
+import vangnet
 import copy
 import datetime as dt
 import json
@@ -44,7 +45,7 @@ def make_backup(main):
             for k in ("source", "xt_server", "xt_user", "xt_pass", "xt_format", "playlist", "epg", "user_agent"):
                 accs[i][k] = data.get(k, accs[i].get(k))
     except Exception:
-        pass
+        vangnet.quiet()
     try:
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr(MEMBER, json.dumps(data, indent=2, ensure_ascii=False))

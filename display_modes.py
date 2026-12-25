@@ -3,6 +3,7 @@
 De wijziging is tijdelijk (CDS_FULLSCREEN): Windows zet de oude stand terug zodra ZoomTV stopt,
 en ZoomTV zet hem bij afsluiten ook zelf terug.
 """
+import vangnet
 import sys
 
 ENUM_CURRENT_SETTINGS = 0xFFFFFFFF
@@ -144,7 +145,7 @@ def restore(device):
         try:
             _user32.ChangeDisplaySettingsExW(device, None, None, 0, None)
         except Exception:
-            pass
+            vangnet.quiet()
 
 
 def fits(hz, fps):

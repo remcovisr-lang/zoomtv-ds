@@ -6,6 +6,7 @@ code). Is er een nieuwere versie, dan verschijnt er een vraag: nu bijwerken, lat
 Bijwerken = installer downloaden naar de tijdelijke map en stil starten; ZoomTV DS sluit dan af en start
 na het installeren vanzelf opnieuw. Je instellingen (in %APPDATA%\\ZoomTV DS) blijven gewoon staan.
 """
+import vangnet
 import json
 import os
 import re
@@ -52,7 +53,7 @@ def fetch_latest(timeout=15):
                         size=int(j.get("size") or 0), sha256=str(j.get("sha256") or ""),
                         page=f"https://github.com/{RELEASES_REPO}")
     except Exception:
-        pass
+        vangnet.quiet()
     return best                     # niet naar de GitHub-'releases' kijken: die zijn van het gewone ZoomTV
 
 

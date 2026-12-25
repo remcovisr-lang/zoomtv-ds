@@ -6,6 +6,7 @@ bibliotheek in plaats van het Xtream-account. Namen worden uit de bestandsnaam g
 seizoen 1, aflevering 3). Met een (gratis) TMDB-sleutel komen er posters, jaartal, beoordeling,
 genre, regisseur, cast en een Nederlandse samenvatting bij.
 """
+import vangnet
 import html
 import json
 import os
@@ -131,7 +132,7 @@ class Tmdb:
             os.replace(self.cache_file + ".tmp", self.cache_file)
             self._dirty = False
         except OSError:
-            pass
+            vangnet.quiet()
 
     def _get(self, path, **params):
         if not self.key:
@@ -155,7 +156,7 @@ class Tmdb:
                     for x in (self._get(f"/genre/{kind}/list") or {}).get("genres", []):
                         g[x["id"]] = x["name"]
                 except Exception:
-                    pass
+                    vangnet.quiet()
             self._genres = g
         return self._genres
 
@@ -240,7 +241,7 @@ class Tmdb:
                 en = self._get(f"/{'movie' if kind == 'movie' else 'tv'}/{tmdb_id}", language="en-US") or {}
                 out["plot"] = en.get("overview") or ""
             except Exception:
-                pass
+                vangnet.quiet()
         else:
             out["plot"] = d["overview"]
         with self.lock:
@@ -596,7 +597,7 @@ def make_hub(main, films, series):
             os.remove(main._cache_path("media_movie"))
             os.remove(main._cache_path("media_series"))
         except OSError:
-            pass
+            vangnet.quiet()
         stack.currentWidget().ensure_loaded()
         main.osd("Mijn media is bijgewerkt", 1800)
 

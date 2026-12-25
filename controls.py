@@ -1,4 +1,5 @@
 """ZoomTV - muisbediening in volledig beeld: bedieningsbalk onderin en navigatie bovenin."""
+import vangnet
 import datetime as dt
 import time
 
@@ -577,7 +578,7 @@ class ControlBar(OsdWindow):
             if v and self.main._opt("mute"):
                 self.main.player["mute"] = False
         except Exception:
-            pass
+            vangnet.quiet()
         self.main.status_osd.refresh()
 
     def _live_time(self, val):
@@ -617,7 +618,7 @@ class ControlBar(OsdWindow):
         try:
             m.player.command("seek", str(self.seek.value() / 10.0), "absolute-percent")
         except Exception:
-            pass
+            vangnet.quiet()
 
     def _popup(self, btn, menu):
         self.hover = True

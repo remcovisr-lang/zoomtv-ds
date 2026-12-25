@@ -107,6 +107,7 @@ from PySide6.QtWidgets import (QGridLayout, QTabWidget, QScrollArea, QWidgetActi
 )
 
 import iptv_core as core
+import vangnet
 import display_modes as dmodes
 from guide import GuideDialog, LiveStrip
 from channellist import ChannelListView, ChannelDelegate, ChannelOverlay
@@ -1214,7 +1215,7 @@ class MainWindow(QMainWindow):
             try:
                 p[k] = v
             except Exception:
-                pass
+                vangnet.quiet()
         dev = s.get("audio_device") or "auto"
         if (s.get("audio_recent") or [None])[0] != dev:
             s["audio_recent"] = [dev] + [d for d in s.get("audio_recent", []) if d != dev][:5]
@@ -1798,7 +1799,7 @@ class MainWindow(QMainWindow):
         try:
             self.player["audio-device"] = dev
         except Exception:
-            pass
+            vangnet.quiet()
         self._apply_af()
         self.save_now()
         if not quiet:
@@ -1920,7 +1921,7 @@ class MainWindow(QMainWindow):
         try:
             self.player["af"] = self.audio_filters()
         except Exception:
-            pass
+            vangnet.quiet()
 
     def audio_filters(self):
         """Wat de speler met het geluid moet doen (dsaudio.Loud)"""
@@ -1942,7 +1943,7 @@ class MainWindow(QMainWindow):
             self.player["audio-delay"] = v
             self.osd(f"Geluid {'vroeger' if v < 0 else 'later'}: {abs(v) * 1000:.0f} ms" if v else "Geluid: geen vertraging", 2000)
         except Exception:
-            pass
+            vangnet.quiet()
 
     def osd(self, text, ms=2000):
         if getattr(self, "_osd_mute", False):       # bijv. serie-opnames: één samenvatting i.p.v. tien meldingen
@@ -2055,7 +2056,7 @@ class MainWindow(QMainWindow):
                     pickle.dump(("end", None), f, protocol=hp)
                 os.replace(tmp, path)
             except Exception:
-                pass
+                vangnet.quiet()
         threading.Thread(target=work, daemon=True).start()
 
     def _cache_load(self, kind, max_age):
@@ -3078,7 +3079,7 @@ class MainWindow(QMainWindow):
                     v["seek_target"] = target
                     self.player.command_async("seek", str(target), "absolute")
                 except Exception:
-                    pass
+                    vangnet.quiet()
             return False
         if self._opt("pause") or getattr(self, "trick_speed", 0):
             v["moved"] = now
@@ -3102,7 +3103,7 @@ class MainWindow(QMainWindow):
                 f.write(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} [melding] film/aflevering komt niet op gang "
                         f"(poging {v['tries']}, hervatten op {resume} s, gestopt={bool(idle)}): {v['title']}\n")
         except OSError:
-            pass
+            vangnet.quiet()
         # Dolby/DTS 'onbewerkt doorgeven' kan dit geluidsapparaat niet (bijv. een virtueel apparaat zoals
         # SteelSeries Sonar): mpv valt dan terug op gewoon geluid en blijft soms hangen. Dan dit apparaat op
         # 'Standaard' zetten (mpv decodeert zelf) en opnieuw proberen.
@@ -3117,7 +3118,7 @@ class MainWindow(QMainWindow):
         try:
             self.player.command("stop")
         except Exception:
-            pass
+            vangnet.quiet()
         if v["tries"] <= 1:
             # verse verbinding: even wachten zodat de server de vorige verbinding heeft losgelaten (max. 1 verbinding)
             self.osd("Laden duurt langer dan normaal. Nieuwe poging…", 3000)
@@ -3144,7 +3145,7 @@ class MainWindow(QMainWindow):
                 self.player["pause"] = False
                 self.player.play(url)
             except Exception:
-                pass
+                vangnet.quiet()
             v["started"] = v["moved"] = time.time()
             v["seen"] = None
         v["started"] = v["moved"] = now + 3      # niet meteen weer ingrijpen
@@ -3285,7 +3286,7 @@ class MainWindow(QMainWindow):
             try:
                 p[k] = v
             except Exception:
-                pass
+                vangnet.quiet()
         try:
             if mode == 1:
                 self._sz_a = None
@@ -3301,7 +3302,7 @@ class MainWindow(QMainWindow):
                 gen = self.crop_gen
                 QTimer.singleShot(2500 if quiet else 100, lambda: self.start_autocrop(gen))
         except Exception:
-            pass
+            vangnet.quiet()
         if remember and self.current is not None:
             self.s["zoom_per_channel"][self.channels[self.current].url] = req   # gekozen stand, niet de 16:9-vervanging
         if not quiet:
@@ -3388,7 +3389,7 @@ class MainWindow(QMainWindow):
                 self._aspect_ov = False
             return
         except Exception:
-            pass
+            vangnet.quiet()
         # oudere mpv zonder video-scale-x/-y: zoals voorheen
         for v in ([f"{aspect:.5f}"] if aspect else ["no", "-1"]):
             try:
@@ -3396,7 +3397,7 @@ class MainWindow(QMainWindow):
                 self._aspect_ov = bool(aspect)
                 return
             except Exception:
-                pass
+                vangnet.quiet()
 
     def update_superzoom(self):
         """Past de shader aan op schermverhouding, video-verhouding en sterkte."""
@@ -4214,7 +4215,7 @@ class MainWindow(QMainWindow):
                 self.vol_osd.show_volume()
             self.status_osd.refresh()
         except Exception:
-            pass
+            vangnet.quiet()
 
     def volume(self, d):
         try:
@@ -4229,7 +4230,7 @@ class MainWindow(QMainWindow):
                 self.vol_osd.show_volume()
             self.status_osd.refresh()
         except Exception:
-            pass
+            vangnet.quiet()
 
     def cycle(self, prop, label):
         if prop == "aid":
@@ -4241,7 +4242,7 @@ class MainWindow(QMainWindow):
             desc = (sel.get("lang") or sel.get("title") or f"#{sel.get('id')}") if sel else "uit"
             self.osd(f"{label}: {desc}")
         except Exception:
-            pass
+            vangnet.quiet()
 
     DEINT_MODES = [("auto", "Automatisch (alleen als het beeld geïnterlaced is)"), ("yes", "Aan"), ("no", "Uit")]
 
@@ -4273,7 +4274,7 @@ class MainWindow(QMainWindow):
             else:
                 self.osd(f"{'+' if secs > 0 else ''}{secs} s", 1000)
         except Exception:
-            pass
+            vangnet.quiet()
 
     def handle_key(self, k):
         if k == "__VSR_FAIL__":
@@ -4589,7 +4590,7 @@ class MainWindow(QMainWindow):
         try:
             self.player[prop] = tid
         except Exception:
-            pass
+            vangnet.quiet()
         if prop == "aid":
             self._after_audio_switch()
 
@@ -4667,14 +4668,21 @@ class MainWindow(QMainWindow):
             return
         try:
             save_settings(self.s)
-        except OSError:
-            pass
+        except OSError as e:
+            self._save_failed(e)
+
+    def _save_failed(self, e):
+        """Instellingen niet op te slaan (schijf vol, bestand geblokkeerd): in het logboek, en hooguit elk uur een melding."""
+        if time.time() - getattr(self, "_save_err_at", 0) > 3600:
+            self._save_err_at = time.time()
+            self._log_err("instellingen opslaan", e)
+            self.osd("Instellingen konden niet worden opgeslagen.\nControleer of er genoeg schijfruimte is.", 6000)
 
     def save_recs(self):
         try:
             save_settings(self.s)
-        except OSError:
-            pass
+        except OSError as e:
+            self._save_failed(e)
         self.update_rec_label()
 
     def channel_by_url(self, url):
@@ -4759,7 +4767,11 @@ class MainWindow(QMainWindow):
             self.rec_threads[rec["id"]] = t
             t.start()
         if rec["status"] == "bezig":
-            self.osd(f"● Opname: {c.name} – {rec.get('title') or ''}", 3000)
+            warn = vangnet.space_warning(path, 0 if rec.get("now") else rec["stop"] - time.time(), c.name)
+            self.osd(warn or f"● Opname: {c.name} – {rec.get('title') or ''}", 6000 if warn else 3000)
+            if warn:
+                self.notify("Weinig schijfruimte", warn)
+                self._log_note(f"opname: {warn}")
         self.save_recs()
 
     def _next_record_part(self):
@@ -4774,14 +4786,14 @@ class MainWindow(QMainWindow):
         try:
             self.player["stream-record"] = part
         except Exception:
-            pass
+            vangnet.quiet()
 
     def stop_recording(self, rec, status="klaar"):
         if rec.get("engine") == "speler" and self.live_rec == rec["id"]:
             try:
                 self.player["stream-record"] = ""
             except Exception:
-                pass
+                vangnet.quiet()
             self.live_rec = None
         t = self.rec_threads.pop(rec["id"], None)
         if t:
@@ -4930,9 +4942,45 @@ class MainWindow(QMainWindow):
                     changed = True
                 elif t is not None and t.error:
                     rec["error"] = t.error if not t.bytes else ""
+        if self._space_check():
+            changed = True
         if changed:
             self.save_recs()
         self.update_rec_label()
+        self._wake_plan(now)
+
+    def _space_check(self):
+        """Tijdens een opname elke 20 s: bijna vol = waarschuwen, vol = netjes stoppen (anders loopt ook Windows vast)."""
+        busy = [r for r in self.recs if r["status"] == "bezig" and r.get("file")]
+        if not busy or time.time() - getattr(self, "_space_at", 0) < 20:
+            return False
+        self._space_at = time.time()
+        left = vangnet.free(busy[0]["file"])
+        if left is None:
+            return False
+        if left < vangnet.LAST:
+            for r in busy:
+                self.stop_recording(r, "gestopt")
+                r["error"] = "De schijf is vol. Het opgenomen deel is bewaard."
+            self._log_note(f"opname gestopt: nog maar {vangnet.gb(left)} vrij")
+            self.osd("Opname gestopt: de schijf is vol.\nHet opgenomen deel is bewaard.", 8000)
+            self.notify("Opname gestopt", "De schijf is vol. Het opgenomen deel is bewaard.")
+            return True
+        if left < vangnet.SPARE and time.time() - getattr(self, "_space_warned", 0) > 1800:
+            self._space_warned = time.time()
+            self.osd(f"De schijf is bijna vol ({vangnet.gb(left)} vrij).\nMaak ruimte om de opname niet te laten stoppen.", 8000)
+            self.notify("Schijf bijna vol", f"Nog {vangnet.gb(left)} vrij voor je opname.")
+        return False
+
+    def _wake_plan(self, now=None):
+        """Windows vragen de pc 2 minuten voor de eerstvolgende geplande opname te wekken."""
+        now = now or time.time()
+        nxt = min((r["start"] for r in self.recs if r["status"] == "gepland" and r["stop"] > now), default=None)
+        self._next_rec = nxt
+        at = nxt - 120 if nxt and nxt - 120 > now and self.s.get("rec_wake", True) else None
+        tm = self._wake = getattr(self, "_wake", None) or vangnet.WakeTimer()
+        if tm.set(at) and at:
+            self._log_note(f"pc wekken voor opname om {dt.datetime.fromtimestamp(at):%d-%m %H:%M}" + ("" if tm.ok else ": niet mogelijk op deze pc"))
 
     def find_reminder(self, url, start):
         return next((r for r in self.s.get("reminders", []) if r["channel_url"] == url
@@ -4949,7 +4997,7 @@ class MainWindow(QMainWindow):
         else:
             rems.append({"id": uuid.uuid4().hex[:10], "channel_url": c.url, "channel_name": c.name,
                          "title": prog[2] or "", "start": st})
-            self.osd(f"Herinnering ingesteld: {prog[2]} ({prog[0].astimezone():%a %H:%M})", 2500)
+            self.osd(f"Herinnering ingesteld: {prog[2]} ({rec_mod._dag(prog[0].astimezone())})", 2500)
         save_settings(self.s)
 
     def check_reminders(self):
@@ -5031,7 +5079,7 @@ class MainWindow(QMainWindow):
             try:
                 self.player["volume"] = int(self.s.get("volume", 100))
             except Exception:
-                pass
+                vangnet.quiet()
 
     def _sleep_tick(self):
         sl = self.sleep
@@ -5051,7 +5099,7 @@ class MainWindow(QMainWindow):
                 self.player["volume"] = max(0, int(float(self.s.get("volume", 100)) * max(0.0, left) / 20))
                 sl["faded"] = True
             except Exception:
-                pass
+                vangnet.quiet()
         if left <= 0:
             self.sleep_fire()
 
@@ -5064,7 +5112,7 @@ class MainWindow(QMainWindow):
             try:
                 self.player["mute"] = True
             except Exception:
-                pass
+                vangnet.quiet()
             self.osd("Slaaptimer: geluid gedempt, de opname loopt door", 6000)
         else:
             self.stop_playback()
@@ -5085,7 +5133,7 @@ class MainWindow(QMainWindow):
         try:
             self.player.command("stop")
         except Exception:
-            pass
+            vangnet.quiet()
         self.video.idle = True
         self.video.update()
         self.loading.done()
@@ -5167,12 +5215,14 @@ class MainWindow(QMainWindow):
             return near
         return self.record_programme(i, prog)
 
-    def add_recording(self, i, start, stop, title):
+    def add_recording(self, i, start, stop, title, now=False):
         c = self.channels[i]
         if self.find_overlap(c.url, start, stop):
             self.osd("Deze opname is al gepland", 2500)
             return None
         rec = rec_mod.new_rec(c, start, stop, title)
+        if now:                                      # zelf gestart: de 4 uur is alleen een uiterste grens
+            rec["now"] = True
         accs = self.s.get("accounts") or []
         if accs:
             rec["account"] = accs[self.s.get("account", 0)].get("name", "")
@@ -5180,7 +5230,9 @@ class MainWindow(QMainWindow):
         if start <= time.time():
             self.start_recording(rec)
         else:
-            self.osd(f"Opname gepland: {title} ({c.name}, {dt.datetime.fromtimestamp(start):%a %H:%M})", 3000)
+            text = f"Opname gepland: {title} ({c.name}, {rec_mod._dag(dt.datetime.fromtimestamp(start))})"
+            warn = vangnet.space_warning(self.rec_dir(), sum(r["stop"] - r["start"] for r in self.recs if r["status"] == "gepland"), c.name)
+            self.osd(text + ("\n" + warn.replace("deze opname", "je geplande opnames") if warn else ""), 6000 if warn else 3000)
             self.save_recs()
         return rec
 
@@ -5202,7 +5254,7 @@ class MainWindow(QMainWindow):
             return
         c = self.channels[self.current]
         cur, _ = self.now_next(c)
-        self.add_recording(self.current, time.time(), time.time() + 4 * 3600, cur[2] if cur else "Opname")
+        self.add_recording(self.current, time.time(), time.time() + 4 * 3600, cur[2] if cur else "Opname", now=True)
 
     def record_current_programme(self):
         if self.current is None:
@@ -5555,7 +5607,7 @@ class MainWindow(QMainWindow):
             try:
                 self.player[k] = v
             except Exception:
-                pass
+                vangnet.quiet()
 
     def sub_dialog(self):
         import extras
@@ -5568,7 +5620,7 @@ class MainWindow(QMainWindow):
             try:
                 self.player[k] = v
             except Exception:
-                pass
+                vangnet.quiet()
         if key == "sub_auto_nl" and val:
             # nu meteen: een Nederlands spoor kiezen als dat er is
             for t in (self.prop("track-list") or []):
@@ -5584,7 +5636,7 @@ class MainWindow(QMainWindow):
             self.osd(f"Ondertitels {abs(cur):.1f} s {'later' if cur > 0 else 'eerder'}".replace(".", ",") if cur else
                      "Timing van ondertitels hersteld", 1500)
         except Exception:
-            pass
+            vangnet.quiet()
 
     def sub_delay_slider(self, menu, delay):
         """Schuif in het menu: ondertitels -10 s (eerder) tot +10 s (later), in stapjes van 0,1 s."""
@@ -5608,7 +5660,7 @@ class MainWindow(QMainWindow):
             try:
                 self.player["sub-delay"] = round(val / 10.0, 2)
             except Exception:
-                pass
+                vangnet.quiet()
         show(sl.value())
         sl.valueChanged.connect(changed)
         hint = QLabel("← eerder        slepen, scrollen of pijltjes        later →")
@@ -5700,7 +5752,7 @@ class MainWindow(QMainWindow):
         minutes = int((prog[1].timestamp() - prog[0].timestamp()) / 60) + 5
         url = self.xtream.timeshift_url(c.stream_id, prog[0], minutes)
         live = prog[1].timestamp() > time.time()
-        title = f"{c.name} – {prog[2] or 'programma'}  ({prog[0].astimezone():%a %H:%M})"
+        title = f"{c.name} – {prog[2] or 'programma'}  ({rec_mod._dag(prog[0].astimezone())})"
         self.play_vod(url, title, {"kind": "catchup", "channel_url": c.url, "live": live,
                                    "plot": (prog[3] if len(prog) > 3 else "") or ""},
                       start_at=offset if offset > 30 else None, from_start=offset <= 30)
@@ -5759,7 +5811,7 @@ class MainWindow(QMainWindow):
                         try:
                             p.command_async("seek", f"{max(0.0, float(pos)):.3f}", "absolute+exact")
                         except Exception:
-                            pass
+                            vangnet.quiet()
                 p["pause"] = False
                 if was:
                     p["mute"] = getattr(self, "_mute_before_trick", False)
@@ -5778,7 +5830,7 @@ class MainWindow(QMainWindow):
                         self._trick_pos = self.prop("time-pos") or 0.0
                     self.trick_timer.start()
         except Exception:
-            pass
+            vangnet.quiet()
         self.status_osd.refresh()
         if self.ctl.isVisible():
             self.ctl.refresh()
@@ -5858,7 +5910,7 @@ class MainWindow(QMainWindow):
                 self.player["pause"] = False
                 self.player.command("seek", str(hi - (now - t)), "absolute")
             except Exception:
-                pass
+                vangnet.quiet()
             self.osd(f"⏱ {dt.datetime.fromtimestamp(t):%H:%M}", 1500)
             return
         if self.current is not None:
@@ -5872,7 +5924,7 @@ class MainWindow(QMainWindow):
             try:
                 self.player.command("seek", str(lo + 1), "absolute")
             except Exception:
-                pass
+                vangnet.quiet()
         self.osd(f"Je kunt tot {int(span // 60)} minuten terugspoelen", 3000)
 
     def go_live(self):
@@ -5884,14 +5936,14 @@ class MainWindow(QMainWindow):
             if hi:
                 self.player.command("seek", str(max(lo, hi - 1.5)), "absolute")
         except Exception:
-            pass
+            vangnet.quiet()
         self.osd("● LIVE", 1200)
 
     def stop_vod(self):
         try:
             self.player.command("stop")
         except Exception:
-            pass
+            vangnet.quiet()
         self.video.idle = True
         self.video.update()
         self.vod, self.vod_queue = None, []
@@ -5917,7 +5969,7 @@ class MainWindow(QMainWindow):
             if self.vod is not None:
                 self.banner.show_vod(2500)
         except Exception:
-            pass
+            vangnet.quiet()
 
     def open_settings(self, tab=None):
         if getattr(self, "_in_settings", False):
@@ -6028,7 +6080,7 @@ class MainWindow(QMainWindow):
         try:
             self.player.command("stop")
         except Exception:
-            pass
+            vangnet.quiet()
         self.video.idle = True
         self.video.update()
         self.vod, self.vod_queue = None, []
@@ -6036,7 +6088,7 @@ class MainWindow(QMainWindow):
         try:
             self.hide_osds()
         except Exception:
-            pass
+            vangnet.quiet()
         self.current, self.previous = None, None
         self.channels = []
         self.epg = None
@@ -6045,7 +6097,7 @@ class MainWindow(QMainWindow):
         try:
             self.list.clear()
         except Exception:
-            pass
+            vangnet.quiet()
 
     def switch_account(self, i):
         accs = self.s.get("accounts") or []
@@ -6159,7 +6211,7 @@ class MainWindow(QMainWindow):
         try:
             t.showMessage(title, text, t.icon(), ms)
         except Exception:
-            pass
+            vangnet.quiet()
 
     def show_from_tray(self):
         self.show()
@@ -6247,7 +6299,7 @@ class MainWindow(QMainWindow):
             if not getattr(self, "_restored", False):     # na terugzetten back-up: niet overschrijven
                 save_settings(self.s)
         except OSError:
-            pass
+            vangnet.quiet()
         # andere vensters (TV-gids op scherm 2, opnames, zoeken…) mee dicht, anders blijft ZoomTV half draaien
         for w in QApplication.topLevelWidgets():
             if w is not self and w.isVisible():
@@ -6282,7 +6334,7 @@ class MainWindow(QMainWindow):
                     if _CRASH_FILE:
                         _CRASH_FILE.flush()
                 except Exception:
-                    pass
+                    vangnet.quiet()
                 os._exit(0)
         super().closeEvent(e)
 
@@ -6293,7 +6345,7 @@ class MainWindow(QMainWindow):
             try:
                 self.restoreGeometry(QByteArray.fromBase64(g.encode("ascii")))
             except Exception:
-                pass
+                vangnet.quiet()
         sk, vk = self._split_key(), "vsplit_" + self.live_bottom()
         if self.s.get(sk) and len(self.s[sk]) == 3:
             self.split.setSizes(self.s[sk])

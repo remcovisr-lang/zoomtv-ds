@@ -1,4 +1,5 @@
 """ZoomTV - het venster Instellingen (tabbladen links, zoals de menu's van MYTVOnline 3)."""
+import vangnet
 import os
 
 from PySide6.QtCore import Qt, QTimer, QSize
@@ -164,7 +165,7 @@ class SettingsDialog(QDialog):
         try:
             dev = dmodes.device_for(parent.screen())
         except Exception:
-            pass
+            vangnet.quiet()
         cur_hz = (dmodes.current(dev) or (0, 0, 0))[2] if dev else 0
         for hz in (dmodes.rates(dev) if dev else []):
             self.refresh.addItem(dmodes.label(hz) + ("   ← nu" if hz == cur_hz else ""), str(hz))
@@ -361,6 +362,10 @@ class SettingsDialog(QDialog):
         ph.addWidget(self.pad_b)
         ph.addWidget(self.pad_a)
         f.addRow("Extra opnametijd:", pw)
+        self.rec_wake = QCheckBox("Pc uit de slaapstand halen voor geplande opnames")
+        self.rec_wake.setChecked(bool(s.get("rec_wake", True)))
+        self.rec_wake.setToolTip("ZoomTV moet geopend blijven. Werkt niet als de pc is uitgeschakeld.")
+        f.addRow(self.rec_wake)
         gw = QWidget()
         gh = QHBoxLayout(gw)
         gh.setContentsMargins(0, 0, 0, 0)
@@ -708,7 +713,7 @@ class SettingsDialog(QDialog):
                     ds_renderer=self.renderer.currentData(), audio_device=self.adev.currentData() or "auto",
                     zoom_default=self.zoom.currentIndex(), refresh_mode=self.refresh.currentData() or "",
                     superzoom_strength=self.sz.value(), superzoom_crop=self.szc.value(),
-                    rec_dir=self.rec_dir.text().strip(), pad_before=self.pad_b.value(), pad_after=self.pad_a.value(),
+                    rec_dir=self.rec_dir.text().strip(), pad_before=self.pad_b.value(), rec_wake=self.rec_wake.isChecked(), pad_after=self.pad_a.value(),
                     start_mode=self.start.currentData(), resume_last=self.resume.isChecked(),
                     start_tv_first=self.tvfirst.isChecked(), live_layout=self.live_lay.currentData(), ui_scale=float(self.ui_scale.currentData()),
                     preview_controls=self.pv_ctl.isChecked(), banner_desc=self.bdesc.isChecked(), osd_opacity=self.osd_op.value() / 100.0,

@@ -1502,7 +1502,48 @@ def check():
     except Exception as e:
         out.append(f"geluid aanpassen: ONTBREEKT ({e!r})")
     out.append(f"doorgeefluik: goed ({len(tsrelay.__name__)})")
+    try:
+        import vangnet
+        tm = vangnet.WakeTimer()
+        tm.set(time.time() + 3600)
+        out.append("pc wekken: goed" if tm.ok else "pc wekken: NIET MOGELIJK op deze pc")
+        tm.set(None)
+    except Exception as e:
+        out.append(f"pc wekken: ONTBREEKT ({e!r})")
+    out.append(_check_pulse())
     return out
+
+
+def _check_pulse():
+    """Een echte speler starten (zonder beeld) en kijken of zijn levensteken klopt: de hoofdlus moet blijven lopen."""
+    import json
+    import subprocess
+    import sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    cmd = [sys.executable] + ([] if getattr(sys, "frozen", False) else [os.path.join(here, "dshost.py")])
+    p = subprocess.Popen(cmd + ["0"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         creationflags=0x08000000 if os.name == "nt" else 0)
+    stop = threading.Timer(25, p.kill)
+    stop.start()
+    got, ready = [], False
+    try:
+        for line in p.stdout:
+            d = json.loads(line)
+            ready = ready or "ready" in d
+            if ready and "pulse" in d:
+                got.append(d["pulse"][0])
+                if len(got) >= 6:
+                    break
+        p.stdin.write(b'["quit"]\n')
+        p.stdin.flush()
+        p.wait(8)
+    except Exception as e:
+        return f"levensteken: ONTBREEKT ({e!r})"
+    finally:
+        stop.cancel()
+        if p.poll() is None:
+            p.kill()
+    return "levensteken: goed" if len(got) >= 6 and max(got[2:]) <= 1 else f"levensteken: ONTBREEKT ({got})"
 
 
 def host_main(owner):
@@ -1540,6 +1581,9 @@ def host_main(owner):
     def log(text):
         send({"log": text})
 
+    pulse = Pulse(send)
+    pulse.job = "start"
+    pulse.start()
     jobs = queue.Queue()
 
     def reader():
@@ -1565,7 +1609,9 @@ def host_main(owner):
     eng.abort = lambda: any(j and (j[0] in ("load", "quit") or j[:2] == ["cmd", "stop"]) for j in list(jobs.queue))
     user32.SetTimer(None, 0, 200, None)
     send({"ready": True})
+    pulse.job = ""
     while user32.GetMessageW(byref(msg), None, 0, 0) > 0:
+        pulse.n += 1
         # Niet alleen bij WM_APP kijken: draait madVR/COM tijdens het afsluiten zijn eigen berichtenlus, dan gaat
         # zo'n wekbericht verloren en bleef de opdracht liggen ('na zappen gebeurt er niets'). De klok (200 ms)
         # vangt dat nu op.
@@ -1581,6 +1627,7 @@ def host_main(owner):
             for i, job in enumerate(batch):
                 if not job or i != last.get(job[0], i) or (jumps and i in jumps[:-1]):
                     continue
+                pulse.job, pulse.n = job[0], pulse.n + 1
                 if job[0] == "quit":
                     rec = eng.rec
                     eng.close()
@@ -1593,6 +1640,7 @@ def host_main(owner):
                     eng.do(job)
                 except Exception as e:
                     log(f"DS: {job[0]} mislukt: {e}\n{traceback.format_exc()}")
+                pulse.job = ""
         if not msg.hWnd and msg.message == WM_TIMER:
             try:
                 eng.poll()
@@ -1601,6 +1649,48 @@ def host_main(owner):
         else:
             user32.TranslateMessage(byref(msg))
             user32.DispatchMessageW(byref(msg))
+
+
+class Pulse:
+    """Levensteken van het speler-proces: elke seconde (eigen thread) hoe lang de hoofdlus al stilstaat, en bij welke opdracht.
+    Er wordt geteld in stappen, niet met de klok: na slaapstand van de pc telt de slaaptijd dus niet mee."""
+
+    def __init__(self, send):
+        self.send, self.n, self.job = send, 0, ""
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True, name="levensteken").start()
+
+    def _run(self):
+        seen, still = -1, 0
+        while True:
+            time.sleep(1)
+            still, seen = (still + 1 if self.n == seen else 0), self.n
+            self.send({"pulse": [still, self.job]})
+
+
+class HangGuard:
+    """Beslist of de speler vastzit. step() elke seconde aan de kant van ZoomTV; pulse() bij elk levensteken.
+    SILENT s helemaal niets gehoord = bevroren. De hoofdlus mag lang bezig zijn met openen en sluiten (SLOW), anders maar kort."""
+    SILENT, SLOW, QUICK = 8, 45, 15
+    SLOW_JOBS = ("load", "renderer", "sound", "cmd", "quit", "start", "record", "set")
+
+    def __init__(self):
+        self.quiet, self.known, self.still, self.job = 0, False, 0, ""
+
+    def pulse(self, still, job):
+        self.quiet, self.known, self.still, self.job = 0, True, still, job
+
+    def step(self, opening=False):
+        """opening: er wordt net iets geopend (mag lang duren). -> '' of de reden"""
+        if not self.known:                           # nog geen enkel levensteken (net gestart, of een oude speler)
+            return ""
+        self.quiet += 1
+        if self.quiet >= self.SILENT:
+            return f"{self.quiet} s geen teken van leven"
+        if self.still >= (self.SLOW if opening or self.job in self.SLOW_JOBS else self.QUICK):
+            return f"{self.still} s vast bij '{self.job or 'niets'}'"
+        return ""
 
 
 class DSPlayer:
@@ -1618,6 +1708,8 @@ class DSPlayer:
                        "hwdec-current": "LAV", "track-list": [], "vid": None, "aid": None, "sid": None,
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded, self._sound = {}, False, {}
+        self._guard, self._ending = HangGuard(), False
+        self.on_lost = None                         # on_lost(): speler onverwacht weg (gecrasht of vastgelopen); vanuit de leesthread
         self.on_text = None                         # on_text(tekst, ms): korte melding in beeld
         self.on_hdr, self.hdr_on = None, False      # on_hdr("pq"/"hlg"/"sdr"): beeldtype al bekend tijdens het openen
         self.rec_ago = 0.0                          # opname: zoveel s vóór live beginnen (None = vanaf wat je ziet)
@@ -1644,6 +1736,26 @@ class DSPlayer:
                 return False
         self._watch = _Watch()
         video_widget.installEventFilter(self._watch)
+        from PySide6.QtCore import QTimer
+        self._guard_t = QTimer(video_widget)
+        self._guard_t.setInterval(1000)
+        self._guard_t.timeout.connect(self._guard_step)
+        self._guard_t.start()
+
+    def _guard_step(self):
+        """Speler bevroren (madVR, LAV of videostuurprogramma)? Afbreken; daarna start hij opnieuw, net als na een crash."""
+        p = self._proc
+        if self._ending or p is None or p.poll() is not None:
+            return
+        why = self._guard.step(bool(self._cache.get("ds-opening")))
+        if not why:
+            return
+        self.log(f"DS: speler vastgelopen ({why}): opnieuw starten")
+        self._guard = HangGuard()
+        try:
+            p.kill()
+        except Exception as e:
+            self.log(f"DS: speler afbreken mislukt: {e}")
 
     # ---------------------------------------------------------------- speler-proces
     def _start_host(self):
@@ -1665,6 +1777,7 @@ class DSPlayer:
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                                       creationflags=0x08000000 if os.name == "nt" else 0, cwd=here)   # CREATE_NO_WINDOW
         threading.Thread(target=self._reader, args=(self._proc,), daemon=True, name="dshost-lezer").start()
+        self._guard = HangGuard()
         self.log(f"DS: speler-proces gestart (pid {self._proc.pid})")
         if getattr(self, "_size", None):
             self._send(["place", *self._size])
@@ -1689,6 +1802,9 @@ class DSPlayer:
                     self._cache.update(d["state"])
                     if "time-pos" in d["state"]:
                         self._pos_t = time.time()
+            elif "pulse" in d:
+                if proc is self._proc:
+                    self._guard.pulse(*d["pulse"])
             elif "hdr" in d:
                 if self.on_hdr is None or d["hdr"][0] != self._seq:
                     self._send(["hdr-done", self.hdr_on, False])
@@ -1710,8 +1826,10 @@ class DSPlayer:
             elif "log" in d:
                 self.log(d["log"])
         self.log(f"DS: speler-proces gestopt (code {proc.poll()})")
+        if self.on_lost and proc is self._proc and not self._ending:
+            self.on_lost()                         # vóór 'idle': anders denkt ZoomTV dat de film is afgelopen
         with self._lock:
-            self._cache.update({"idle-active": True, "time-pos": None, "core-idle": True})
+            self._cache.update({"idle-active": True, "time-pos": None, "core-idle": True, "ds-opening": False})
 
     def _send(self, job):
         p = self._proc
@@ -1775,6 +1893,7 @@ class DSPlayer:
 
     def terminate(self):
         """Netjes afsluiten: graaf stoppen en madVR loskoppelen (ZoomTV roept dit aan in een hulpthread)."""
+        self._ending = True
         p = self._proc
         if p is None:
             return

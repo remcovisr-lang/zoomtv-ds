@@ -1,11 +1,13 @@
 """ZoomTV - instellingen, vaste lijsten en standaardwaarden (gedeeld door alle onderdelen)."""
-import json
+import json  # noqa: F401
 import os
 import sys
 
 from PySide6.QtCore import Qt, QSize
 
-DS_VERSION = "1.4.0"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
+import vangnet
+
+DS_VERSION = "1.4.1"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
 APP_NAME = "ZoomTV DS"   # ZoomTV DS: eigen instellingenmap (%APPDATA%\ZoomTV DS)
 APP_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 RES_DIR = getattr(sys, "_MEIPASS", APP_DIR)
@@ -33,7 +35,7 @@ DEFAULTS = dict(
     interpolation=False, zoom_default=1, superzoom_strength=50, superzoom_crop=8, zoom_per_channel={}, favorites=[], last_url="",
     volume=80, geometry=None, splitter=None, show_logos=True,
     guide_screen="", guide_fullscreen=False,
-    recordings=[], series_rules=[], rec_dir="", pad_before=2, pad_after=5,
+    recordings=[], series_rules=[], rec_dir="", pad_before=2, pad_after=5, rec_wake=True,
     win_geometry="", win_state="normal", start_mode="window",
     history=[], vod_pos={}, vod_watched=[],
     hwdec_mode="", quality="hoog", mpv_extra="",
@@ -339,10 +341,8 @@ def _map_secrets(s, fn):
 
 def load_settings():
     s = dict(DEFAULTS)
-    try:
-        with open(SETTINGS_FILE, encoding="utf-8") as f:
-            loaded = json.load(f)
-    except (OSError, ValueError):
+    loaded = vangnet.load_json(SETTINGS_FILE)            # beschadigd? dan de nieuwste reservekopie
+    if loaded is None:
         return s
     s.update(_map_secrets(loaded, unprotect_secret))
     if int(loaded.get("settings_version", 1)) < 2:
@@ -382,7 +382,4 @@ def load_settings():
 
 def save_settings(s):
     os.makedirs(SETTINGS_DIR, exist_ok=True)
-    tmp = SETTINGS_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(_map_secrets(s, protect_secret), f, indent=2, ensure_ascii=False)
-    os.replace(tmp, SETTINGS_FILE)
+    vangnet.save_json(SETTINGS_FILE, _map_secrets(s, protect_secret))

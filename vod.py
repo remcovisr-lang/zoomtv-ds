@@ -1,4 +1,5 @@
 """ZoomTV - Films en Series (Xtream VOD): postergrid, categorieën, detailpaneel, afleveringen."""
+import vangnet
 import hashlib
 import os
 import re
@@ -163,7 +164,7 @@ class PosterLoader(QObject):
                 with open(self._path(url), "wb") as f:
                     f.write(data)
             except OSError:
-                pass
+                vangnet.quiet()
             self.loaded.emit(url)
         else:
             self.failed.add(url)
@@ -445,7 +446,7 @@ class VodPage(QWidget):
             if d.get("v") == 1 and time.time() - d.get("t", 0) < 14 * 86400:
                 return d
         except Exception:
-            pass
+            vangnet.quiet()
         return None
 
     def _cache_write(self, cats, items):
@@ -457,7 +458,7 @@ class VodPage(QWidget):
                 pickle.dump({"v": 1, "t": time.time(), "cats": cats, "items": items}, f, protocol=pickle.HIGHEST_PROTOCOL)
             os.replace(path + ".tmp", path)
         except Exception:
-            pass
+            vangnet.quiet()
 
     def ensure_loaded(self, quiet=False):
         """Lijst klaarzetten: eerst uit de opslag (meteen), dan zo nodig vers van de server (achtergrond)."""

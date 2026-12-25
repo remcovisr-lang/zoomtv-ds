@@ -4,6 +4,7 @@
   Geen extra verbinding met de provider nodig. Beeld-ondertitels (PGS/VobSub) worden (nog) niet getoond.
 - parse_file: losse .srt/.vtt/.ass-bestanden (o.a. van OpenSubtitles).
 - SubStore / make_layer (venster-proces): sporen, keuze, timing, en het tekenen over het beeld."""
+import vangnet
 import bisect
 import os
 import re
@@ -132,7 +133,7 @@ class MkvSubs:
                     try:
                         idx = zlib.decompress(idx)
                     except zlib.error:
-                        pass
+                        vangnet.quiet()
                 idx = idx.decode("latin-1")
             out.append({"num": num, "idx": idx, "lang": lang, "title": f.get(0x536E, b"").rstrip(b"\0").decode("utf-8", "replace"),
                         "pgs": codec in (PGS, VOBSUB), "forced": bool(_uint(f.get(0x55AA, b"\0")))})
@@ -260,7 +261,7 @@ def parse_file(path):
             text = raw.decode(enc)
             break
         except UnicodeDecodeError:
-            pass
+            vangnet.quiet()
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     out = []
     if "[Events]" in text:

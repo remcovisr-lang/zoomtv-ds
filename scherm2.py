@@ -12,6 +12,7 @@ import sys
 import time
 
 import config
+import vangnet
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
@@ -141,12 +142,10 @@ class Partner(QObject):
             with open(path, encoding="utf-8") as f:
                 old = json.load(f)
         except (OSError, ValueError):
-            pass
+            vangnet.quiet()
         os.makedirs(folder, exist_ok=True)
         s = make_settings(self.main.s, config._map_secrets(old, config.unprotect_secret))
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump(config._map_secrets(s, config.protect_secret), f, indent=2, ensure_ascii=False)
-        os.replace(path + ".tmp", path)
+        vangnet.save_json(path, config._map_secrets(s, config.protect_secret))
         env = {k: v for k, v in os.environ.items() if k not in ("QT_SCALE_FACTOR", "ZOOMTV_OWN_SCALE")} \
             if os.environ.get("ZOOMTV_OWN_SCALE") else dict(os.environ)
         env.update({ENV: self.name, ENV_SCREEN: screen.name(), "PYINSTALLER_RESET_ENVIRONMENT": "1"})
@@ -196,7 +195,7 @@ class Partner(QObject):
             self.main.player["mute"] = self.muted = on
             self.main.status_osd.refresh()
         except Exception:
-            pass
+            vangnet.quiet()
 
     def _got(self, d):
         m = self.main
