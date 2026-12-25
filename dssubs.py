@@ -4,14 +4,77 @@
   Geen extra verbinding met de provider nodig. Beeld-ondertitels (PGS/VobSub) worden (nog) niet getoond.
 - parse_file: losse .srt/.vtt/.ass-bestanden (o.a. van OpenSubtitles).
 - SubStore / make_layer (venster-proces): sporen, keuze, timing, en het tekenen over het beeld."""
-import vangnet
 import bisect
+import html
 import os
 import re
 import threading
+import unicodedata
 import zlib
 
+import vangnet
+
 NL = ("nl", "nld", "dut")
+
+
+# ---------------------------------------------------------------- tekens (codering)
+# Ondertitels horen UTF-8 te zijn, maar zijn vaak oude Windows-tekst, een mengsel, of dubbel omgezet ("Ã©" voor "é").
+_CP = {k: cp for cp, ks in {
+    "cp1250": "pol pl cze ces cs slo slk sk hun hu rum ron ro hrv hr slv sl bos bs", "cp1251": "rus ru ukr uk bul bg srp sr mac mk bel be",
+    "cp1253": "gre ell el", "cp1254": "tur tr", "cp1255": "heb he", "cp1256": "ara ar per fas fa", "cp1257": "est et lav lv lit lt"}.items()
+       for k in ks.split()}
+
+
+def _one(raw, cp):
+    """Eén byte per teken; plekken die in de codetabel leeg zijn als latin-1."""
+    try:
+        return raw.decode(cp)
+    except UnicodeDecodeError:
+        return "".join(bytes([b]).decode(cp, "ignore") or chr(b) for b in raw)
+
+
+def decode(raw, lang=""):
+    """Ondertiteltekst van onbekende codering -> str, zonder vraagtekenblokjes."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace")
+    if len(raw) > 20 and raw[:200].count(0) > len(raw[:200]) // 4:         # UTF-16 zonder kenmerk vooraan
+        return raw.decode("utf-16-le" if raw[1:200:2].count(0) > raw[:200:2].count(0) else "utf-16-be", "replace")
+    if raw[:3] == b"\xef\xbb\xbf":
+        raw = raw[3:]
+    cp = _CP.get((lang or "").lower(), "cp1252")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        loose = raw.decode("utf-8", "surrogateescape")                     # foute bytes worden \udc80-\udcff
+        bad = len(re.findall("[\udc80-\udcff]", loose))
+        good = sum(ord(c) > 127 for c in loose) - bad
+        if bad > good:
+            text = _one(raw, cp)
+        else:                                                              # vooral UTF-8 met een paar foute bytes: alleen die omzetten
+            text = re.sub("[\udc80-\udcff]", lambda m: _one(bytes([ord(m[0]) - 0xDC00]), cp), loose)
+    return repair(text)
+
+
+def _back(s):
+    """Tekst terug naar de bytes van Windows-1252 (lege plekken als latin-1)."""
+    return b"".join(c.encode("cp1252", "ignore") or bytes([ord(c)]) for c in s)
+
+
+_C = "[\x80-\xbf" + "".join(bytes([b]).decode("cp1252", "ignore") for b in range(0x80, 0xA0)) + "]"
+_TWICE = re.compile(f"[ÂÃ]{_C}|â{_C}{_C}|ð{_C}{_C}{_C}")
+
+
+def repair(text):
+    """Dubbel omgezette tekst herstellen: 'Ã©' -> 'é', 'â€™' -> '’'. Echte tekst zoals 'NÃO' blijft staan."""
+    def one(m):
+        try:
+            return _back(m[0]).decode("utf-8")
+        except (UnicodeDecodeError, ValueError):
+            return m[0]
+    if "Ã" in text or "â" in text or "Â" in text or "ð" in text:
+        text = _TWICE.sub(one, text)
+        text = re.sub(r"(?<=[a-z])Ã(?: (?=[ .,!?])|(?=[ .,!?\n]|$))", "à", text)            # 'voilÃ ': het tweede teken was een spatie geworden
+    return text
 
 
 # ---------------------------------------------------------------- tekst opschonen
@@ -21,17 +84,21 @@ def clean(text, ass=False):
         text = text.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
     top = bool(re.search(r"\{[^}]*\\an[789]", text))
     text = re.sub(r"\{\\i1[^}]*\}", "\x01", text)
+    text = re.sub(r"\{\\i0?\}|<\s*/\s*i\s*>", "\x03", text, flags=re.I)       # einde cursief
     text = re.sub(r"\{[^}]*\\[^}]*\}", "", text)
     text = re.sub(r"<\s*i\s*>", "\x01", text, flags=re.I)
     text = re.sub(r"</?\s*(i|b|u|s|c|v|font|ruby|rt)\b[^>]*>", "", text, flags=re.I)
-    for a, b in (("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&quot;", '"')):
-        text = text.replace(a, b)
+    text = re.sub(r"&(#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);", lambda m: html.unescape(m[0]), text)      # &eacute; &#39;
+    text = unicodedata.normalize("NFC", text).replace("\xa0", " ")         # e + los accent -> é
+    text = re.sub("[\x00\x02\x04-\x08\x0b-\x1f\x7f-\x9f\xad\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]", lambda m: "\r" if m[0] == "\r" else "", text)
     lines, it = [], False
     for ln in text.replace("\r", "").split("\n"):
         it = it or "\x01" in ln
-        ln = ln.replace("\x01", "").strip()
+        still = it and ln.rfind("\x03") <= ln.rfind("\x01") if "\x03" in ln else it
+        ln = ln.replace("\x01", "").replace("\x03", "").strip()
         if ln:
             lines.append(("\x01" if it else "") + ln)
+        it = still
     return "\n".join(lines), top
 
 
@@ -86,6 +153,7 @@ class MkvSubs:
         self.on_tracks, self.on_cues, self.log = on_tracks, on_cues, log
         self.on_hdr = self.on_image = None      # on_image(spoor, tijd, blok): beeld-ondertitel (dspgs.py)
         self.is_mkv, self.scale, self.tracks, self.seen, self.told = None, 1000000, {}, set(), False
+        self.langs = {}                         # spoor -> taal, voor tekst die geen UTF-8 is
 
     def reader(self, start):
         return _MkvReader(self, start)
@@ -126,6 +194,7 @@ class MkvSubs:
                 f.get(0x22B59C, b"eng").rstrip(b"\0").decode("ascii", "replace")
             num = _uint(f.get(0xD7, b"\0"))
             self.tracks[num] = (TEXT.get(codec, 2), comp)
+            self.langs[num] = lang
             idx = None
             if codec == VOBSUB:
                 idx = f.get(0x63A2, b"")
@@ -135,7 +204,7 @@ class MkvSubs:
                     except zlib.error:
                         vangnet.quiet()
                 idx = idx.decode("latin-1")
-            out.append({"num": num, "idx": idx, "lang": lang, "title": f.get(0x536E, b"").rstrip(b"\0").decode("utf-8", "replace"),
+            out.append({"num": num, "idx": idx, "lang": lang, "title": decode(f.get(0x536E, b"").rstrip(b"\0"), lang),
                         "pgs": codec in (PGS, VOBSUB), "forced": bool(_uint(f.get(0x55AA, b"\0")))})
         self.log(f"DS: ondertitels in de film: {sum(not t['pgs'] for t in out)} met tekst, "
                  f"{sum(t['pgs'] for t in out)} als plaatje, {img} andere (niet ondersteund)")
@@ -157,7 +226,7 @@ class MkvSubs:
         if kind == 2:
             self.on_image(t[0], round(start, 3), body)
             return
-        text = body.rstrip(b"\0").decode("utf-8", "replace")
+        text = decode(body.rstrip(b"\0"), self.langs.get(t[0], ""))
         if kind:
             parts = text.split(",", 8)
             text = parts[8] if len(parts) == 9 else ""
@@ -255,13 +324,10 @@ def _t(s):
 
 
 def parse_file(path):
-    raw = open(path, "rb").read()
-    for enc in (("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1252", "latin-1")):
-        try:
-            text = raw.decode(enc)
-            break
-        except UnicodeDecodeError:
-            vangnet.quiet()
+    with open(path, "rb") as f:
+        raw = f.read()
+    lang = re.search(r"[._-]([a-zA-Z]{2,3})\.\w+$", os.path.basename(path))     # film.nl.srt
+    text = decode(raw, lang[1] if lang else "")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     out = []
     if "[Events]" in text:
@@ -581,6 +647,7 @@ def make_layer(main):
                         p.fillRect(QRectF(x - 8 * k, y, w + 16 * k, h + 0.5), QColor(o["sub-back-color"]))
             for row, font, x, y, w, h, asc, col in self.draw:
                 path = QPainterPath()
+                path.setFillRule(Qt.WindingFill)         # anders gaatjes waar delen van een letter overlappen (ç, ş, Å)
                 path.addText(QPointF(x, y + asc), font, row)
                 if sh and not box:
                     p.fillPath(path.translated(sh, sh), QColor(0, 0, 0, 200))

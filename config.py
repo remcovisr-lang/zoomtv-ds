@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QSize
 
 import vangnet
 
-DS_VERSION = "1.4.1"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
+DS_VERSION = "1.4.2"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
 APP_NAME = "ZoomTV DS"   # ZoomTV DS: eigen instellingenmap (%APPDATA%\ZoomTV DS)
 APP_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 RES_DIR = getattr(sys, "_MEIPASS", APP_DIR)
