@@ -186,6 +186,8 @@ class Partner(QObject):
         if link is not self.link:
             return
         self.link, self.other = None, {}
+        if self.main.player:
+            self.main.player.duo = False
         self.log("scherm 2: verbinding weg" if SECOND else "scherm 2: gesloten")
         if not SECOND and self.proc is not None:
             QTimer.singleShot(3000, lambda p=self.proc: self._ended(p))
@@ -273,6 +275,7 @@ class Partner(QObject):
         m = self.main
         if not self.link or not m.player:
             return
+        m.player.duo = bool(self.other.get("beeld"))
         muted = m._opt("mute") in (True, "yes")
         if self.muted and not muted and not m.s.get("sound_both"):                 # hier ging het geluid aan: daar uit
             self.quieted = False

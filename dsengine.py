@@ -1754,12 +1754,14 @@ class HangGuard:
         return ""
 
 
-def must_rescue(job, still, quiet, gui, hidden=0.0):
+def must_rescue(job, still, quiet, gui, hidden=0.0, step=""):
     """Moet de speler nu weg, ook als het venster van ZoomTV zelf niets meer doet? (25-12-2026 15:22: madVR liet het scherm niet
     los, het venster wachtte op madVR, en de bewaking zat in datzelfde venster.) Alles in seconden; gui = venster staat al stil, hidden = zo
     lang wacht het loslaten al terwijl het beeld verborgen is (menu): 3 van de 3 vastlopers waren zo, en normaal duurt loslaten 0,3 s."""
     if hidden >= 1.5:
         return f"madVR laat het scherm niet los (beeld verborgen, {hidden:.1f} s)"
+    if step and still >= 4:                          # 25-12-2026 16:08: nieuwe film kiezen, en het sluiten van de vorige bleef hangen
+        return f"het vorige beeld sluit niet ({still} s)"
     if job == "suspend" and still >= 3:
         return f"madVR laat het scherm niet los ({still} s)"
     if gui >= 8 and (still >= 8 or quiet >= 8):
@@ -1783,6 +1785,7 @@ class DSPlayer:
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded, self._sound = {}, False, {}
         self._guard, self._ending = HangGuard(), False
+        self.duo, self._hid_t = False, 0.0          # duo: er draait nog een ZoomTV; _hid_t: wanneer het beeld het laatst verborgen was
         self._step, self._let_go = "", 0            # _let_go: sinds wanneer 'suspend' loopt met verborgen beeld
         self._gui_t = self._pulse_t = self._seen_t = time.time()      # laatste teken van leven: venster, speler, de redder zelf
         self._still, self._stills = None, []        # beeld stond stil; wanneer dat eerder gebeurde
@@ -1833,14 +1836,31 @@ class DSPlayer:
                 self._pulse_t = now
                 continue
             wait = now - self._let_go if self._let_go and not self.cached("ds-suspended")[1] and not self._opts.get("stream-record") else 0
-            why = must_rescue(self._guard.job, self._guard.still, now - self._pulse_t, now - self._gui_t, wait)
+            why = must_rescue(self._guard.job, self._guard.still, now - self._pulse_t, now - self._gui_t, wait,
+                              "" if self._opts.get("stream-record") else self._step)
             if why and not self._ending:
                 self.log(f"DS: {why}{', bij ' + self._step if self._step else ''}: speler opnieuw starten")
-                self._guard, self._let_go = HangGuard(), 0
+                self._guard, self._let_go, self._step = HangGuard(), 0, ""
                 try:
                     p.kill()
                 except Exception as e:
                     self.log(f"DS: speler afbreken mislukt: {e}")
+
+    def was_hidden(self):
+        """Is (of was net nog) het beeld verborgen achter een menu?"""
+        return not self.video.isVisible() or time.time() - self._hid_t < 3
+
+    def _fresh_host(self):
+        """Nieuwe film of zender vanuit een menu terwijl op het andere scherm ook iets speelt: het oude madVR sluit dan vaak niet (25-12-2026,
+        elke keer raak). Niet op wachten: meteen een schone speler, dat kost nog geen seconde."""
+        old = self._proc
+        self.log("DS: vorige beeld was verborgen en het andere scherm speelt ook: nieuwe speler")
+        self._start_host()
+        try:
+            old.kill()
+            old.wait(1)
+        except Exception as e:
+            self.log(f"DS: oude speler stoppen: {e}")
 
     def alive(self):
         return self._proc is not None and self._proc.poll() is None
@@ -1848,6 +1868,8 @@ class DSPlayer:
     def _guard_step(self):
         """Speler bevroren (madVR, LAV of videostuurprogramma)? Afbreken; daarna start hij opnieuw, net als na een crash."""
         p, self._gui_t = self._proc, time.time()
+        if not self.video.isVisible():
+            self._hid_t = time.time()
         if self._ending or p is None or p.poll() is not None:
             return
         why = self._guard.step(bool(self._cache.get("ds-opening")))
@@ -1895,6 +1917,7 @@ class DSPlayer:
             self._send(["place", *self._size])
         for k in ("volume", "mute"):
             self._send(["set", k, self._cache.get(k)])
+        self._send(["hdr-state", self.hdr_on])
         self._send(["sound-list"])
         if self._sound:
             self._send(["sound", self._sound])
@@ -1945,12 +1968,13 @@ class DSPlayer:
         if self.on_lost and proc is self._proc and not self._ending:
             self.on_lost()                         # vóór 'idle': anders denkt ZoomTV dat de film is afgelopen
         with self._lock:
-            self._cache.update({"idle-active": True, "time-pos": None, "core-idle": True, "ds-opening": False})
+            if proc is self._proc:                 # niet als er al een nieuwe speler is
+                self._cache.update({"idle-active": True, "time-pos": None, "core-idle": True, "ds-opening": False})
 
     def _send(self, job):
         p = self._proc
         if job[0] in ("suspend", "resume", "load", "quit"):
-            self._let_go = time.time() if job[0] == "suspend" and not self._cache.get("idle-active") and not self.video.isVisible() else 0
+            self._let_go = time.time() if job[0] == "suspend" and not self._cache.get("idle-active") and self.was_hidden() else 0
         if p is None or p.poll() is not None:
             if job and job[0] in ("load", "quit"):
                 if job[0] == "quit":
@@ -2021,7 +2045,7 @@ class DSPlayer:
         except Exception:
             pass
         try:
-            p.wait(25 if self._recorded else 4)
+            p.wait(25 if self._recorded else 1.5 if self.duo and self._hid_t else 4)
         except Exception:
             p.kill()
 
@@ -2084,6 +2108,8 @@ class DSPlayer:
             self.log(f"DS: ondertitelbestand: {e}")
 
     def play(self, url):
+        if self.duo and url and self.alive() and not self._cache.get("idle-active") and self.was_hidden() and not self._opts.get("stream-record"):
+            self._fresh_host()
         with self._lock:
             self._cache.update({"ds-opening": True, "time-pos": None, "duration": None, "idle-active": False, "eof-reached": False,
                                 "core-idle": True, "track-list": [], "video-params": None, "audio-params": None})

@@ -142,6 +142,8 @@ class Redder(unittest.TestCase):
         self.assertTrue(m("place", 8, 0, 9))
         self.assertTrue(m("", 0, 8, 9))
         self.assertFalse(m("suspend", 0, 0, 0, 1.0))
+        self.assertTrue(m("load", 4, 0, 0, 0, "stoppen"))
+        self.assertFalse(m("load", 3, 0, 0, 0, "stoppen"))
         self.assertTrue(m("suspend", 0, 0, 0, 1.6))      # beeld verborgen: eerder ingrijpen
 
 

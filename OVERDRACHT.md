@@ -326,6 +326,10 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Diagnose 1.4.4 (15:51): geen vastloper.
 - Gebouwd en uitgegeven 25-12-2026 16:03. Afspraak (gebruiker, 15:59): bouwen en uitgeven van ZoomTV DS mag voortaan zonder vooraf te vragen.
 
-## Open (25-12-2026 16:10)
-- Tweede scherm (1.4.4 om 15:53, 1.4.5 om 16:07 en 16:08) stopte zonder "verbinding weg" of melding in crash.log/hang.log. tests/foutencheck.bat leest het
-  Windows-logboek (alleen lezen). Vanaf de volgende versie noteert het hoofdscherm de afsluitcode (`Partner._ended`).
+## 1.4.6 (25-12-2026): nieuwe film vanuit een menu op het ene scherm terwijl het andere speelt
+- Melding 16:09: 27 inch sloeg weer vast bij een HDR-film terwijl er op de 34 inch al een draaide (ook 15:53 en 16:07/16:08). Geen crash: de speler hing
+  in "load", bij het sluiten van de vorige, verborgen film. ZoomTV wachtte bij "load" 45 s; de gebruiker sloot eerder zelf af.
+- Nu: (1) `DSPlayer.play` neemt meteen een schone speler (`_fresh_host`) als het beeld verborgen is/was en het andere scherm ook speelt (`duo`);
+  (2) `must_rescue` breekt af als een sluitstap (`STEP`) 4 s vastzit, bij elke opdracht. Beide niet tijdens een opname.
+- Nagespeeld in de cloud met een namaakspeler (nieuwe film binnen 1 s; zonder voorzorg na ca. 7 s). Op de pc nog te bevestigen.
+- Het hoofdscherm noteert de afsluitcode van de tweede (`Partner._ended`). tests/foutencheck.bat leest zo nodig het Windows-logboek (alleen lezen).
