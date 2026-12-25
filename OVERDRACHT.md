@@ -241,3 +241,15 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   gaat voor), favorieten/geschiedenis terug (`merge_state`), samen dicht, geen eigen updater/systeemvak/afstandsbediening. Eigen directshow.log.
   Het kleine venster (tweedebeeld.py) blijft voor beeld-in-beeld. Tests: tests/test_scherm2.py, op de pc tests\scherm2test.bat.
 - 1.2.3 uitgegeven 24-12, 22:55. scherm2test op de pc 22:50: 11/11 goed. De nieuwe balk van het kleine venster is alleen in Linux getest.
+
+## 1.3.0 (25-12-2026, 01:15): opruimen, en geluid dat echt werkt
+- Vraag gebruiker 01:06: welke opties zijn nutteloos? 27 instellingen van de mpv-versie deden in ZoomTV DS niets en zijn weg (buffer, decoder, kleurbereik,
+  deinterlacing, kwaliteit, interpolatie, RTX VSR, AI, HDR-stand/helderheid/tone mapping, MSI volgen, aansluiting, exclusief, mpv-opties, zelftest), met
+  de menu's, de toetsen D en H, en selftest.py, msi_gi.py, beeldinbeeld.py, shaders/ en de oude LEESMIJ. HDR is nu één schakelaar (`hdr_mode` auto/uit).
+  Verversingssnelheid: "automatisch per zender" deed niets en is weg; een vaste Hz werkt en gaat bij afsluiten nu ook terug (`_restore_hz`).
+  In zoomtv.py zit nog mpv-code die niet meer aangeroepen wordt of via `_nothing` uit staat; bewust laten staan (risico zonder winst voor de gebruiker).
+- Nieuw in de speler: `dsaudio.py`. Geluidsapparaat (DirectSound-namen, instelling "ds/<naam>"), gelijk volume en nachtmodus (`Loud`, via de Windows
+  SampleGrabber tussen LAV Audio en de uitgang, stapjes van 5 ms, module audioop: zit alleen t/m Python 3.12, dat vastligt), en geluid eerder/later
+  (tijdstempels). De SampleGrabber zit er alleen tussen als het nodig is; mislukt dat, dan speelt alles door zonder.
+  Opdracht `["sound", {...}]`; apparaat of vertraging wijzigen = opnieuw openen op dezelfde plek, de rest gaat zonder onderbreking.
+- Tests: tests/test_geluid.py, op de pc tests\geluidtest.bat -> geluidtest.log.

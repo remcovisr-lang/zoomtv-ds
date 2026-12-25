@@ -2,7 +2,7 @@
 import os
 
 from PySide6.QtCore import Qt, QTimer, QSize
-from PySide6.QtWidgets import (QGridLayout, QScrollArea, QStackedWidget, QFrame, QPlainTextEdit, QSlider,
+from PySide6.QtWidgets import (QScrollArea, QStackedWidget, QFrame, QSlider,
                                QApplication, QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QLineEdit, QComboBox,
                                QLabel, QMessageBox, QDialog, QFormLayout, QCheckBox, QSpinBox, QPushButton,
                                QFileDialog, QDialogButtonBox, QInputDialog)
@@ -15,8 +15,8 @@ from config import _group_prefix  # noqa: F401
 
 
 # pictogram per tabblad (icons.py)
-TAB_ICONS = {"Ondertitels": "subs", "Account": "user", "Beeld": "sparkle", "Decoder": "guide2", "Geluid": "audio", "Uiterlijk": "palette",
-             "Bediening": "keyboard", "Zoom": "zoom", "Opnames": "recs", "Mijn media": "folder", "Geavanceerd": "set"}
+TAB_ICONS = {"Ondertitels": "subs", "Account": "user", "Beeld": "sparkle", "Geluid": "audio", "Uiterlijk": "palette",
+             "Bediening": "keyboard", "Opnames": "recs", "Mijn media": "folder"}
 
 
 class SideTabs(QWidget):
@@ -130,168 +130,36 @@ class SettingsDialog(QDialog):
         self.ua.setToolTip("Hoe ZoomTV zich bij de server meldt. Alleen invullen als je provider daarom vraagt.")
         f.addRow("User-Agent (optioneel):", self.ua)
 
-        self.buffer = QSpinBox()
-        self.buffer.setRange(2, 120)
-        self.buffer.setSuffix(" s")
-        self.buffer.setValue(int(s["buffer"]))
         f = self._page("Beeld")
-        pw = QWidget()
-        ph = QHBoxLayout(pw)
-        ph.setContentsMargins(0, 0, 0, 6)
-        ph.setSpacing(8)
-        for key, (label, _v) in QUALITY_PROFILES.items():
-            b = QPushButton(label)
-            if key == "max":
-                b.setObjectName("primary")
-            b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip("Zet alle beeld- en geluidinstellingen hieronder en bij Decoder/Geluid in één keer goed.\n"
-                         "Daarna nog op Opslaan klikken.")
-            b.clicked.connect(lambda _=False, k=key: self._apply_profile(k))
-            ph.addWidget(b)
-        ph.addStretch(1)
-        f.addRow("Snel instellen:", pw)
-        f.addRow("Buffer:", self.buffer)
-        self.prebuf = QComboBox()
-        for v, label in ((0, "Geen (zo snel mogelijk starten)"), (1, "1 seconde"), (2, "2 seconden (aanbevolen)"),
-                         (3, "3 seconden"), (5, "5 seconden (onrustige verbinding)")):
-            self.prebuf.addItem(label, v)
-        self.prebuf.setCurrentIndex(max(0, self.prebuf.findData(int(s.get("prebuffer", 2) or 0))))
-        self.prebuf.setToolTip("Zoveel seconden beeld eerst binnenhalen voordat een zender begint (en na een\n"
-                               "hapering voordat hij verdergaat). Meer = stabieler beeld, zappen duurt iets langer.\n"
-                               "Bij live-tv blijft deze voorraad tijdens het kijken staan.")
-        f.addRow("Startbuffer:", self.prebuf)
-
-        self.decoder = QComboBox()
-        for key, label in DECODERS:
-            self.decoder.addItem(label, key)
-        self.decoder.setCurrentIndex(max(0, self.decoder.findData(s.get("hwdec_mode") or "auto-safe")))
-        self.decoder.setToolTip("Zoals 'Hardware Decoder to use' in LAV Video. ZoomTV gebruikt dezelfde FFmpeg-decoders als LAV.")
-        f_beeld0 = f
-        f = self._page("Decoder")
-        intro = QLabel("Zoals LAV Video: kies hoe het beeld gedecodeerd wordt. ZoomTV gebruikt dezelfde FFmpeg-decoders "
-                       "als LAV, alleen zonder DirectShow.")
-        intro.setWordWrap(True)
-        intro.setObjectName("Muted")
-        f.addRow(intro)
-        f.addRow("Hardware-decoder:", self.decoder)
-        cw = QWidget()
-        cg = QGridLayout(cw)
-        cg.setContentsMargins(0, 0, 0, 0)
-        on = set((s.get("hw_codecs") or ",".join(k for k, _ in HW_CODECS)).split(","))
-        self.hw_codec = {}
-        for n, (key, label) in enumerate(HW_CODECS):
-            cb = QCheckBox(label)
-            cb.setChecked(key in on)
-            self.hw_codec[key] = cb
-            cg.addWidget(cb, n // 3, n % 3)
-        f.addRow("Via de videokaart:", cw)
-        tip = QLabel("Uitgevinkt = die codec via de processor (software), net als de vinkjes in LAV.")
-        tip.setObjectName("Muted")
-        f.addRow("", tip)
-        self.levels = QComboBox()
-        for key, label in OUTPUT_LEVELS:
-            self.levels.addItem(label, key)
-        self.levels.setCurrentIndex(max(0, self.levels.findData(s.get("output_levels", "auto"))))
-        self.levels.setToolTip("Zoals 'RGB output levels' in LAV. Grijs/flets zwart? Probeer 'Volledig'. Te hard zwart? 'Beperkt'.")
-        f.addRow("Kleurbereik uitvoer:", self.levels)
-        self.deint_box = QComboBox()
-        for key, label in (("auto", "Automatisch (alleen bij interlaced beeld)"), ("yes", "Altijd aan"), ("no", "Uit")):
-            self.deint_box.addItem(label, key)
-        self.deint_box.setCurrentIndex(max(0, self.deint_box.findData(s.get("deint", "auto"))))
-        f.addRow("Deinterlacing:", self.deint_box)
-        self.threads = QComboBox()
-        cur_t = int(s.get("sw_threads", 0) or 0)
-        opts = [0, 1, 2, 4, 6, 8, 12, 16, 24, 32]
-        if cur_t not in opts:
-            opts = sorted(opts + [cur_t])
-        for v in opts:
-            self.threads.addItem("Automatisch (aanbevolen)" if v == 0 else f"{v} kernen", v)
-        self.threads.setCurrentIndex(max(0, self.threads.findData(cur_t)))
-        self.threads.setToolTip("Aantal processorkernen bij software-decoderen (alleen als de videokaart niet decodeert).\n"
-                                "Automatisch is bijna altijd het beste.")
-        f.addRow("Threads (software):", self.threads)
-        self.dec_status = QLabel("")
-        self.dec_status.setWordWrap(True)
-        self.dec_status.setStyleSheet("background:rgba(255,255,255,14); border-radius:10px; padding:10px;")
-        f.addRow("Nu actief:", self.dec_status)
-        self._dec_timer = QTimer(self)
-        self._dec_timer.timeout.connect(self._dec_refresh)
-        self._dec_timer.start(1000)
-        self._dec_refresh()
-        f = f_beeld0
-        self.quality = QComboBox()
-        for key, (label, _o) in QUALITY.items():
-            self.quality.addItem(label, key)
-        self.quality.setCurrentIndex(max(0, self.quality.findData(s.get("quality", "hoog"))))
-        f.addRow("Beeldkwaliteit:", self.quality)
-        self.audio_out = QComboBox()
-        for key, label in AUDIO_OUT:
-            self.audio_out.addItem(label, key)
-        self.audio_out.setCurrentIndex(max(0, self.audio_out.findData(s.get("audio_out", "auto-safe"))))
-        self.audio_out.setToolTip("Valt het geluid weg op een 5.1-spoor (Dolby/AC3)? Kies dan 'Stereo'.")
+        self.renderer = QComboBox()
+        for key, label in (("madvr", "madVR (mooiste beeld, aanbevolen)"), ("mpcvr", "MPC Video Renderer (lichter voor de videokaart)"),
+                           ("evr", "EVR (eenvoudig, zonder Superzoom)")):
+            self.renderer.addItem(label, key)
+        self.renderer.setCurrentIndex(max(0, self.renderer.findData(s.get("ds_renderer") or "madvr")))
+        self.renderer.setToolTip("Waarmee het beeld getekend wordt. Kleur, HDR en opschalen stel je in bij madVR zelf\n"
+                                 "(pictogram rechtsonder bij de klok).")
+        f.addRow("Beeldweergave:", self.renderer)
+        self.hdr = QCheckBox("HDR automatisch: Windows-HDR aan bij HDR-beeld, daarna weer uit")
+        self.hdr.setChecked((s.get("hdr_mode") or "auto") != "uit")
+        self.hdr.setToolTip("Uit = ZoomTV laat de HDR-stand van Windows met rust.")
+        f.addRow(self.hdr)
         f_beeld = f
         f = self._page("Geluid")
-        f.addRow("Luidsprekers:", self.audio_out)
-        # Geluidsapparaat + soort aansluiting (per apparaat onthouden)
         m = parent
-        self._dev_modes = dict(s.get("audio_dev_mode") or {})
         self.adev = QComboBox()
         devs = m.audio_devices() if hasattr(m, "audio_devices") and m.player else [("auto", "Standaardapparaat van Windows")]
         for n, desc in devs:
             self.adev.addItem(desc, n)
         cur_dev = s.get("audio_device") or "auto"
-        if self.adev.findData(cur_dev) < 0:
-            self.adev.addItem(cur_dev, cur_dev)
+        if self.adev.findData(cur_dev) < 0 and cur_dev.startswith("ds/"):
+            self.adev.addItem(cur_dev[3:] + "  (nu niet aangesloten)", cur_dev)
         self.adev.setCurrentIndex(max(0, self.adev.findData(cur_dev)))
+        self.adev.setToolTip("Bijvoorbeeld je headset of versterker. Is het apparaat er niet, dan gaat het geluid naar\nhet standaardapparaat van Windows.")
         f.addRow("Geluid naar:", self.adev)
-        self.amode = QComboBox()
-        for k, label in getattr(m, "AUDIO_MODES", [("pcm", "Standaard")]):
-            self.amode.addItem(label, k)
-        self.amode.setToolTip("Standaard: headset of luidsprekers (ook USB-headsets zoals SteelSeries Arctis).\n"
-                              "Optisch/coax: 5.1-versterker via een lichtkabel. Dolby Digital en DTS gaan onbewerkt door;\n"
-                              "ander 5.1-geluid (bijv. E-AC3 bij films) maakt ZoomTV zelf om naar Dolby Digital 5.1.\n"
-                              "HDMI: AV-receiver via HDMI, alles onbewerkt (ook Dolby Digital Plus / TrueHD / DTS-HD).")
-        f.addRow("Soort aansluiting:", self.amode)
-
-        def show_mode(*_):
-            dev = self.adev.currentData()
-            mode = self._dev_modes.get(dev) or (m.audio_mode(dev) if hasattr(m, "audio_mode") else "pcm")
-            self.amode.blockSignals(True)
-            self.amode.setCurrentIndex(max(0, self.amode.findData(mode)))
-            self.amode.blockSignals(False)
-        self.adev.currentIndexChanged.connect(show_mode)
-        self.amode.currentIndexChanged.connect(
-            lambda *_: self._dev_modes.__setitem__(self.adev.currentData(), self.amode.currentData()))
-        show_mode()
-        self.excl = QCheckBox("Exclusieve modus (bit-perfect: geluid buiten de Windows-mixer om)")
-        self.excl.setChecked(bool(s.get("audio_exclusive")))
-        self.excl.setToolTip("ZoomTV krijgt het geluidsapparaat even alleen voor zich: geen omrekenen of bijmengen.\n"
-                             "Andere programma's (meldingen, browser) zijn dan niet te horen zolang ZoomTV speelt.")
-        f.addRow(self.excl)
-        self.interp = QCheckBox("Bewegingsinterpolatie (vloeiender beeld bij 25/50 fps)")
-        self.interp.setChecked(s["interpolation"])
         f_geluid = f
         f = f_beeld
-        f.addRow(self.interp)
-        self.auto4k = QCheckBox("4K-films automatisch soepel (lichtere beeldstappen, geen interpolatie boven 150 Hz)")
-        self.auto4k.setChecked(bool(s.get("auto_4k", True)))
-        self.auto4k.setToolTip("4K/HDR-films zijn zwaar. Met dit aan haperen ze niet en starten ze vlot;\n"
-                               "het verschil in beeldkwaliteit is bij 4K nauwelijks te zien.")
-        f.addRow(self.auto4k)
-        self.rcap = QCheckBox("Bij 240/360 Hz-schermen op ±120 beelden per seconde tekenen (minder haperen)")
-        self.rcap.setChecked(bool(s.get("render_cap", True)))
-        self.rcap.setToolTip("mpv tekent dan maar elke 2e/3e verversing een nieuw beeld. Voor tv en films (25-60 fps)\n"
-                             "is dat ruim genoeg, en de videokaart houdt het met alle kwaliteitsopties dan wél bij.")
-        f.addRow(self.rcap)
-        self.vsr = QCheckBox("RTX Video Super Resolution: NVIDIA AI-opschaling (RTX 20/30/40/50)")
-        self.vsr.setChecked(bool(s.get("rtx_vsr")))
-        self.vsr.setToolTip("Laat de NVIDIA-driver SD/HD-beeld met AI opschalen naar je schermresolutie, zoals in Chrome.\n"
-                            "Zet in de NVIDIA App / het NVIDIA-configuratiescherm 'RTX Video Enhancement → Super Resolution' aan.\n"
-                            "Werkt niet tegelijk met HDR-beeld (dan schakelt ZoomTV het vanzelf even uit).")
-        f.addRow(self.vsr)
         self.refresh = QComboBox()
         self.refresh.addItem("Niet aanpassen (Windows-instelling)", "")
-        self.refresh.addItem("Automatisch: passend bij de zender (bij volledig beeld)", "auto")
         dev = None
         try:
             dev = dmodes.device_for(parent.screen())
@@ -308,79 +176,6 @@ class SettingsDialog(QDialog):
             self.refresh.setEnabled(False)
             self.refresh.setToolTip("Alleen op Windows")
         f.addRow("Verversingssnelheid:", self.refresh)
-        self.ai = QComboBox()
-        for key, label in AI_SHADERS:
-            self.ai.addItem(label, key)
-        self.ai.setCurrentIndex(max(0, self.ai.findData(s.get("ai_shader", ""))))
-        self.ai.setToolTip("AI-opschaling op de videokaart (zoals madVR NGU). Werkt alleen als het beeld flink vergroot\n"
-                           "moet worden, dus vooral bij SD/720p. Doet ook mee bij HDR, waar RTX VSR niet werkt.\n"
-                           "Getraind op tekenfilm-beeld: bij gewone tv het verschil zelf beoordelen.")
-        f.addRow("AI-opschaling:", self.ai)
-        self.hdr = QComboBox()
-        for key, label in HDR_MODES:
-            self.hdr.addItem(label, key)
-        self.hdr.setCurrentIndex(max(0, self.hdr.findData(s.get("hdr_mode") or "auto")))
-        self.hdr.setToolTip("Doorgeven werkt alleen als HDR in Windows aanstaat (Instellingen → Beeldscherm → HDR gebruiken,\n"
-                            "of Win+Alt+B). Staat het in Windows uit, dan wordt HDR altijd netjes omgezet naar SDR.")
-        f.addRow("HDR:", self.hdr)
-        self.winhdr = QCheckBox("HDR van Windows automatisch aanzetten bij HDR-beeld (en daarna weer uit)")
-        self.winhdr.setChecked(bool(s.get("win_hdr_auto", False)))
-        self.winhdr.setToolTip("Start je een HDR-film of -zender, dan zet ZoomTV HDR aan op het scherm waarop hij speelt\n"
-                               "(zoals Win+Alt+B; het beeld is 1-2 s zwart). Een minuut na het laatste HDR-beeld en bij\n"
-                               "afsluiten gaat het weer uit - alleen als ZoomTV het zelf had aangezet.\n"
-                               "'HDR echt naar het scherm' gaat dan ook aan.")
-        f.addRow(self.winhdr)
-        self.hdrprof = QComboBox()
-        for key, label, nits in HDR_PROFILES:
-            self.hdrprof.addItem(label + (f"  ·  max. {nits} nits" if nits else ""), key)
-        self.hdrprof.setCurrentIndex(max(0, self.hdrprof.findData(s.get("hdr_profile") or "")))
-        self.hdrprof.setToolTip("Hoe fel HDR-beeld maximaal wordt. Kies dezelfde stand als op je monitor\n"
-                                "(True Black 500 / Peak 1300 / EOTF Boost), of 'Rustig' om minder fel te kijken.\n"
-                                "Snel wisselen tijdens het kijken: toets H of rechtsklik → Beeld en geluid → HDR-stand.")
-        f.addRow("HDR-stand:", self.hdrprof)
-        self.msi_follow = QCheckBox("HDR-stand van de MSI-monitor volgen (via MSI Gaming Intelligence)")
-        self.msi_follow.setChecked(bool(s.get("hdr_follow_msi", True)))
-        self.msi_follow.setToolTip("Kies je in MSI Gaming Intelligence True Black 500, Peak 1300 of EOTF Boost,\n"
-                                   "dan kiest ZoomTV binnen een paar seconden dezelfde HDR-stand.")
-        f.addRow(self.msi_follow)
-        self.winhdr.toggled.connect(lambda on: on and self.hflip.setChecked(True))
-        self.hflip = QCheckBox("HDR echt naar het scherm (schakelt alleen bij HDR-beeld naar de flip-modus)")
-        self.hflip.setChecked(bool(s.get("hdr_flip", False)))
-        self.hflip.setToolTip("Nodig om HDR werkelijk als HDR te tonen (Windows-HDR moet aan staan).\n"
-                              "Verdwijnen bij HDR-films in volledig beeld de balk of de gids? Zet dit dan uit:\n"
-                              "HDR wordt dan netjes omgezet naar SDR.\n"
-                              "Bij het begin en einde van HDR-beeld staat het beeld heel even stil. Gewone zenders merken er niets van.\n"
-                              "HDR-beeld op een tweede scherm met een andere Hz kan wel haperen.")
-        f.addRow(self.hflip)
-        self.tone = QComboBox()
-        for key, label in TONE_MAPS:
-            self.tone.addItem(label, key)
-        self.tone.setCurrentIndex(max(0, self.tone.findData(s.get("tone_mapping") or "auto")))
-        self.tone.setToolTip("Hoe HDR-beeld wordt omgezet als het NIET naar het scherm wordt doorgegeven.")
-        f.addRow("HDR → SDR omzetten:", self.tone)
-        self.peak = QComboBox()
-        cur_peak = int(s.get("sdr_peak") or 0)
-        steps = [0, 100, 150, 200, 250, 300, 350, 400, 500, 600, 800, 1000]
-        if cur_peak not in steps:
-            steps = sorted(steps + [cur_peak])
-        for v in steps:
-            self.peak.addItem("Automatisch" if v == 0 else
-                              f"{v} nits" + ("  (typisch OLED)" if v in (200, 250) else
-                                             "  (heldere monitor)" if v == 400 else ""), v)
-        self.peak.setCurrentIndex(max(0, self.peak.findData(cur_peak)))
-        self.peak.setToolTip("Hoe fel je scherm is in normale (SDR) stand. Bij omzetten van HDR naar SDR past mpv het beeld\n"
-                             "hierop aan. OLED-monitoren: meestal 200–300 nits. Te donker? Hoger kiezen. Te fel/uitgebleekt? Lager.")
-        f.addRow("Helderheid scherm (SDR):", self.peak)
-        self.hpeak = QComboBox()
-        for v, label in ((0, "Automatisch (wat Windows doorgeeft)"), (500, "500 nits (monitor in 'True Black 500')"),
-                         (1000, "1000 nits"), (1300, "1300 nits (monitor in 'Peak 1300')"),
-                         (1500, "1500 nits")):
-            self.hpeak.addItem(label, v)
-        self.hpeak.setCurrentIndex(max(0, self.hpeak.findData(int(s.get("hdr_peak") or 0))))
-        self.hpeak.setToolTip("Alleen bij 'HDR echt naar het scherm': tot hoeveel nits je monitor gaat.\n"
-                              "Lichtere delen van de film worden netjes tot deze grens 'samengedrukt' in plaats van\n"
-                              "afgekapt. Kies wat past bij de HDR-stand in het menu van je monitor.")
-        f.addRow("Helderheid scherm (HDR):", self.hpeak)
         self.osd_opaque = QCheckBox("Menu's en balken dekkend tonen (alleen als noodoplossing: harde, niet-doorzichtige balken; na herstart)")
         self.osd_opaque.setChecked(bool(s.get("osd_opaque")))
         f = self._page("Uiterlijk")
@@ -516,11 +311,12 @@ class SettingsDialog(QDialog):
         self.anorm.setChecked(bool(s.get("audio_norm")))
         self.anight = QCheckBox("Nachtmodus: harde geluiden zachter")
         self.anight.setChecked(bool(s.get("audio_night")))
+        self.anorm.setToolTip("Zachte zenders gaan harder en harde reclames zachter, zonder vervorming.")
+        self.anight.setToolTip("Knallen en harde muziek worden zachter, zachte stemmen iets harder.")
         for w in (self.anorm, self.anight):
-            w.setToolTip("Werkt niet samen met audio passthrough (dan gaat het geluid onbewerkt naar je receiver).")
             f_geluid.addRow(w)
         f_bed = f
-        f = self._page("Zoom")
+        f = f_beeld
 
         self.zoom = QComboBox()
         self.zoom.addItems(ZOOM_MODES)
@@ -603,10 +399,9 @@ class SettingsDialog(QDialog):
         self.tvfirst.setToolTip("ZoomTV opent direct met tv kijken, zoals een tv-kastje. De zenderlijst (muis links),\n"
                                 "de balk (muis onder) en de gids (G) zijn er gewoon; Esc = naar het overzicht.")
         f.addRow(self.tvfirst)
-        self.extra = QPlainTextEdit(s.get("mpv_extra", ""))
-        self.extra.setPlaceholderText("Eigen mpv-opties, één per regel (voor wie wil experimenteren), bijv.:\n"
-                                      "sharpen=0.3\ndeband-iterations=2\ntone-mapping=bt.2446a")
-        self.extra.setFixedHeight(96)
+        self.upd_cb = QCheckBox("Dagelijks controleren of er een nieuwe versie van ZoomTV DS is")
+        self.upd_cb.setChecked(bool(s.get("update_check", True)))
+        f.addRow(self.upd_cb)
         # ---- ondertitels van OpenSubtitles.com
         f = self._page("Ondertitels")
         uitleg = QLabel("Ondertitels zoeken voor films en series (tijdens het kijken: Ondertitels > "
@@ -679,20 +474,9 @@ class SettingsDialog(QDialog):
         tmdb_help.setObjectName("Muted")
         f.addRow("", tmdb_help)
 
-        f = self._page("Geavanceerd")
-        f.addRow("Eigen mpv-opties:", self.extra)
-        st = QPushButton("Controleer mijn systeem…")
-        st.setToolTip("Test decoder, RTX VSR, HDR, geluid, monitor en verbinding, met advies per onderdeel")
-        st.clicked.connect(lambda: parent.open_selftest() if hasattr(parent, "open_selftest") else None)
-        f.addRow("Zelftest:", st)
-        self.upd_cb = QCheckBox("Dagelijks controleren of er een nieuwe versie van ZoomTV DS is")
-        self.upd_cb.setChecked(bool(s.get("update_check", True)))
-        f.addRow("Bijwerken:", self.upd_cb)
-
         # tussenkopjes, zodat lange tabbladen overzichtelijk blijven
-        for form, before, title in ((f_beeld, self.buffer, "Afspelen en kwaliteit"), (f_beeld, self.refresh, "Scherm"),
-                                    (f_beeld, self.hdr, "HDR"),
-                                    (f_geluid, self.audio_out, "Apparaat en aansluiting"),
+        for form, before, title in ((f_beeld, self.renderer, "Weergave"), (f_beeld, self.zoom, "Zoom"),
+                                    (f_geluid, self.adev, "Apparaat"),
                                     (f_geluid, self.anorm, "Klank"),
                                     (f_look, self.theme, "Kleuren"), (f_look, self._opw, "Menu's en balken"),
                                     (f_bed, self.mouse_cm, "Bedieningsbalk"), (f_bed, self._gw, "Zenderlijst"),
@@ -802,47 +586,6 @@ class SettingsDialog(QDialog):
         return form
 
     # ---------------------------------------------------------- accounts
-    def _apply_profile(self, key):
-        """Profielknop: zet de keuzes in dit venster (pas actief na Opslaan)."""
-        v = QUALITY_PROFILES[key][1]
-        setc = lambda combo, val: combo.setCurrentIndex(max(0, combo.findData(val)))
-        setc(self.quality, v.get("quality", "hoog"))
-        self.interp.setChecked(bool(v.get("interpolation")))
-        self.vsr.setChecked(bool(v.get("rtx_vsr")))
-        setc(self.ai, v.get("ai_shader", ""))
-        setc(self.deint_box, v.get("deint", "auto"))
-        setc(self.decoder, v.get("hwdec_mode", "auto-safe"))
-        if "hw_codecs" in v:
-            on = set(v["hw_codecs"].split(","))
-            for k, cb in self.hw_codec.items():
-                cb.setChecked(k in on)
-        if "output_levels" in v:
-            setc(self.levels, v["output_levels"])
-        if "hdr_mode" in v:
-            setc(self.hdr, v["hdr_mode"])
-        if "audio_norm" in v:
-            self.anorm.setChecked(v["audio_norm"])
-            self.anight.setChecked(v["audio_night"])
-        QMessageBox.information(self, "Snel instellen",
-                                f"'{QUALITY_PROFILES[key][0]}' is ingevuld. Klik op Opslaan om het te gebruiken.")
-
-    def _dec_refresh(self):
-        m = self.parent()
-        if not hasattr(m, "prop") or not m.player:
-            return self.dec_status.setText("Speler niet actief")
-        cur = m.prop("hwdec-current")
-        codec = m.prop("video-codec") or m.prop("video-format")
-        vp = m.prop("video-params") or {}
-        if not codec:
-            return self.dec_status.setText("Er speelt nu niets.")
-        how = (f"videokaart ({cur})" if cur and cur != "no" else "processor (software)")
-        vsr = m.vsr_state() if hasattr(m, "vsr_state") else 0
-        vsr_txt = (f"\nRTX Video Super Resolution: aan (×{vsr:g})" if vsr else
-                   ("\nRTX Video Super Resolution: staat aan, maar nu niet nodig (HDR of al schermvullend)"
-                    if m.s.get("rtx_vsr") else ""))
-        self.dec_status.setText(f"{codec}  ·  {vp.get('w', '?')}×{vp.get('h', '?')}  ·  {vp.get('pixelformat', '')}\n"
-                                f"Gedecodeerd door: {how}{vsr_txt}")
-
     def _fill_acc_combo(self):
         self.acc.blockSignals(True)
         self.acc.clear()
@@ -965,18 +708,9 @@ class SettingsDialog(QDialog):
                     xt_pass=self.xt_pass.text().strip(), xt_format=self.xt_fmt.currentText(),
                     playlist=self.playlist.text().strip(), epg=self.epg.text().strip(),
                     epg_extra=self.epg_extra.text().strip(),
-                    user_agent=self.ua.text().strip(), buffer=self.buffer.value(), prebuffer=self.prebuf.currentData(),
-                    hwdec=self.decoder.currentData() != "no", hwdec_mode=self.decoder.currentData(),
-                    quality=self.quality.currentData(), mpv_extra=self.extra.toPlainText().strip(),
-                    hw_codecs=",".join(k for k, cb in self.hw_codec.items() if cb.isChecked()) or "none",
-                    output_levels=self.levels.currentData(), deint=self.deint_box.currentData(),
-                    sw_threads=int(self.threads.currentData() or 0),
-                    audio_device=self.adev.currentData() or "auto", audio_dev_mode=self._dev_modes,
-                    render_cap=self.rcap.isChecked(), audio_out=self.audio_out.currentData(),
-                    interpolation=self.interp.isChecked(), auto_4k=self.auto4k.isChecked(), zoom_default=self.zoom.currentIndex(),
-                    rtx_vsr=self.vsr.isChecked(), ai_shader=self.ai.currentData() or "",
-                    refresh_mode=self.refresh.currentData() or "",
-                    audio_exclusive=self.excl.isChecked(),
+                    user_agent=self.ua.text().strip(),
+                    ds_renderer=self.renderer.currentData(), audio_device=self.adev.currentData() or "auto",
+                    zoom_default=self.zoom.currentIndex(), refresh_mode=self.refresh.currentData() or "",
                     superzoom_strength=self.sz.value(), superzoom_crop=self.szc.value(),
                     rec_dir=self.rec_dir.text().strip(), pad_before=self.pad_b.value(), pad_after=self.pad_a.value(),
                     start_mode=self.start.currentData(), resume_last=self.resume.isChecked(),
@@ -984,8 +718,7 @@ class SettingsDialog(QDialog):
                     preview_controls=self.pv_ctl.isChecked(), banner_desc=self.bdesc.isChecked(), osd_opacity=self.osd_op.value() / 100.0,
                     groups_column=self.gcol.isChecked(),
                     group_sort=self.gsort.currentData(), group_first=self.gfirst.text().strip(),
-                    hdr_mode=self.hdr.currentData(), hdr_flip=self.hflip.isChecked() or self.winhdr.isChecked(), win_hdr_auto=self.winhdr.isChecked(), hdr_profile=self.hdrprof.currentData() or "", hdr_follow_msi=self.msi_follow.isChecked(), hdr_passthrough=self.hdr.currentData() == "aan",
-                    tone_mapping=self.tone.currentData(), sdr_peak=int(self.peak.currentData() or 0), hdr_peak=int(self.hpeak.currentData() or 0),
+                    hdr_mode="auto" if self.hdr.isChecked() else "uit",
                     oled_protect=self.oled.isChecked(), blank_after_min=self.blank_min.value(), show_logos=self.logos_cb.isChecked(), clean_names=self.clean_cb.isChecked(), update_check=self.upd_cb.isChecked(), remote_on=self.remote_cb.isChecked(), remote_token=self._remote_token, osd_opaque=self.osd_opaque.isChecked(), theme=self.theme.currentData() or "indigo",
                     mouse_cm=self.mouse_cm.value(),
                     os_user=self.os_user.text().strip(), os_pass=self.os_pass.text(), os_key=self.os_key.text().strip(),

@@ -472,12 +472,6 @@ class MainWindow(QMainWindow):
         self.blank_timer.setInterval(1000)
         self.blank_timer.timeout.connect(self.check_blank)
         self.blank_timer.start()
-        # HDR-stand van de MSI-monitor volgen (via MSI Gaming Intelligence)
-        self._msi_mtime = None
-        self.msi_timer = QTimer(self)
-        self.msi_timer.setInterval(4000)
-        self.msi_timer.timeout.connect(self.follow_msi_hdr)
-        self.msi_timer.start()
         self.edge_timer = QTimer(self)
         self.edge_timer.setInterval(120)
         self.edge_timer.timeout.connect(self.check_edge)
@@ -1020,7 +1014,6 @@ class MainWindow(QMainWindow):
         self._act(b, "Inzoomen  (+)", lambda: self.manual_zoom(ZOOM_STEP))
         self._act(b, "Uitzoomen  (−)", lambda: self.manual_zoom(-ZOOM_STEP))
         self._act(b, "Zoom resetten  (R)", self.reset_manual)
-        self._act(b, "Deinterlacing wisselen: auto → aan → uit  (D)", self.cycle_deint)
         r = self.menu_rec = mb.addMenu("&Opnemen")
         self._act(r, "● Opnemen wat je kijkt / stoppen  (O)", self.record_now)
         self._act(r, "Huidig programma opnemen (tot het einde)", self.record_current_programme)
@@ -1036,7 +1029,6 @@ class MainWindow(QMainWindow):
         mb.hide()
         self._act(h, "Sneltoetsen", self.show_keys, "F1")
         h.addSeparator()
-        self._act(h, "Controleer mijn systeem…", self.open_selftest)
         self._act(h, "Diagnose kopiëren", self.copy_diagnosis)
         self._act(h, "Foutenlogboek openen", self.open_error_log)
         self._act(h, f"Over ZoomTV {APP_VERSION}", self.show_about)
@@ -1237,7 +1229,6 @@ class MainWindow(QMainWindow):
         self._vsr_failed = False
         self.update_vsr(force=True)
         self._apply_shaders()
-        return self.apply_extra_options()
 
     # ------------------------------------------------------------ RTX Video Super Resolution
     def vsr_state(self):
@@ -1347,18 +1338,6 @@ class MainWindow(QMainWindow):
         key = self.s.get("hdr_profile") or ""
         return next((nits for k, _n, nits in HDR_PROFILES if k == key), 0)
 
-    def set_hdr_profile(self, key):
-        self.s["hdr_profile"] = key
-        self.save_now()
-        self.update_hdr()                      # alleen de helderheid verandert (beeld loopt gewoon door)
-        label = next((n for k, n, _p in HDR_PROFILES if k == key), key)
-        nits = self.hdr_profile_peak() or int(self.s.get("hdr_peak") or 0)
-        vp = self.prop("video-params") or {}
-        is_hdr = (vp.get("gamma") or "") in ("pq", "hlg")
-        real = is_hdr and getattr(self, "_flip_on", False)
-        self.osd(f"HDR-stand: {label}" + (f"  ·  max. {nits} nits" if nits else "")
-                 + ("" if real else "\n(werkt zodra er HDR-beeld echt als HDR naar het scherm gaat)"), 2600)
-
     # ------------------------------------------------------------ Mijn media / bestanden van de pc
     def _media_settings_changed(self, old):
         if (list(self.s.get("media_dirs") or []), self.s.get("tmdb_key", "")) != old:
@@ -1397,46 +1376,6 @@ class MainWindow(QMainWindow):
         if files:
             e.acceptProposedAction()
             self.play_media_file(files[0])
-
-    def follow_msi_hdr(self):
-        """Stand in MSI Gaming Intelligence gewijzigd? Dan dezelfde HDR-stand in ZoomTV kiezen. Alleen bij een
-        wijziging (of bij het opstarten), zodat een eigen keuze als 'Rustig' blijft staan tot de monitor wisselt."""
-        if sys.platform != "win32" or not self.s.get("hdr_follow_msi", True):
-            return
-        import msi_gi
-        t = msi_gi.newest_mtime()
-        if not t or t == self._msi_mtime:
-            return
-        first = self._msi_mtime is None
-        self._msi_mtime = t
-        key, why = msi_gi.current_mode()
-        if key is None:
-            return
-        if key != (self.s.get("hdr_profile") or ""):
-            if first:
-                self.s["hdr_profile"] = key
-                self.update_hdr()
-            else:
-                self.set_hdr_profile(key)
-            self._log_note(f"HDR-stand gevolgd van MSI Gaming Intelligence: {key} ({why})")
-
-    def cycle_hdr_profile(self):
-        keys = [k for k, _n, _p in HDR_PROFILES]
-        cur = self.s.get("hdr_profile") or ""
-        self.set_hdr_profile(keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else keys[0])
-
-    def hdr_menu(self, parent):
-        hm = QMenu("HDR-stand", parent)
-        hm.setIcon(T.micon("sparkle"))
-        T.menu_header(hm, "Kies dezelfde stand als op je monitor  ·  H = volgende")
-        grp = QActionGroup(hm)
-        cur = self.s.get("hdr_profile") or ""
-        for key, label, nits in HDR_PROFILES:
-            a = hm.addAction(label + (f"   ·  {nits} nits" if nits else ""), lambda k=key: self.set_hdr_profile(k))
-            a.setCheckable(True)
-            a.setChecked(key == cur)
-            grp.addAction(a)
-        return hm
 
     # ---- HDR van Windows automatisch aan (instelling 'win_hdr_auto')
     _hdr_initial = {}       # scherm -> stond Windows-HDR aan vóórdat ZoomTV eraan kwam
@@ -1817,7 +1756,7 @@ class MainWindow(QMainWindow):
         out = [("auto", "Standaardapparaat van Windows")]
         for d in (self.prop("audio-device-list") or []):
             n, desc = d.get("name") or "", d.get("description") or ""
-            if n and n != "auto" and (n.startswith("wasapi/") or sys.platform != "win32"):
+            if n and n != "auto" and (n.startswith("ds/")):
                 out.append((n, desc or n))
         return out
 
@@ -1863,7 +1802,7 @@ class MainWindow(QMainWindow):
         self._apply_af()
         self.save_now()
         if not quiet:
-            self.osd(f"Geluid naar: {self.audio_dev_name(dev)}\n({dict(self.AUDIO_MODES)[self.audio_mode(dev)]})", 3500)
+            self.osd(f"Geluid naar: {self.audio_dev_name(dev)}", 3500)
 
     def next_audio_device(self):
         """Ctrl+A: wisselen tussen de geluidsapparaten die je eerder koos (bijv. headset ↔ 5.1-versterker)."""
@@ -1885,12 +1824,6 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(n == cur)
         menu.addSeparator()
-        sub = menu.addMenu(f"Soort aansluiting van '{self.audio_dev_name(cur)[:40]}'")
-        mode = self.audio_mode(cur)
-        for k, label in self.AUDIO_MODES:
-            a = sub.addAction(label, lambda k=k: self.set_audio_mode(k))
-            a.setCheckable(True)
-            a.setChecked(k == mode)
         menu.addAction("Wisselen tussen je laatste twee apparaten\tCtrl+A", self.next_audio_device)
         return menu
 
@@ -1990,20 +1923,8 @@ class MainWindow(QMainWindow):
             pass
 
     def audio_filters(self):
-        f = []
-        mode = self.dual_mode()
-        if mode == "L":
-            f.append("lavfi=[pan=stereo|c0=c0|c1=c0]")
-        elif mode == "R":
-            f.append("lavfi=[pan=stereo|c0=c1|c1=c1]")
-        if self.s.get("audio_night"):     # nachtmodus: harde pieken dempen
-            f.append("lavfi=[acompressor=threshold=-24dB:ratio=6:attack=15:release=250:makeup=4]")
-        if self.s.get("audio_norm"):      # gelijk volume tussen zenders/reclames
-            f.append("lavfi=[dynaudnorm=f=300:g=15:p=0.9]")
-        if not mode and self.audio_mode() == "optisch":
-            # Optisch: meerkanaals geluid zelf naar Dolby Digital 5.1 coderen (stereo blijft gewoon stereo)
-            f.append("lavcac3enc=tospdif=yes:bitrate=640:minch=3")
-        return ",".join(f)
+        """Wat de speler met het geluid moet doen (dsaudio.Loud)"""
+        return ",".join(k for k, on in (("norm", self.s.get("audio_norm")), ("night", self.s.get("audio_night"))) if on)
 
     def toggle_audio(self, key, label):
         self.s[key] = not self.s.get(key)
@@ -2021,23 +1942,6 @@ class MainWindow(QMainWindow):
             self.osd(f"Geluid {'vroeger' if v < 0 else 'later'}: {abs(v) * 1000:.0f} ms" if v else "Geluid: geen vertraging", 2000)
         except Exception:
             pass
-
-    def apply_extra_options(self):
-        """Eigen mpv-opties uit Instellingen. Geeft een lijst met fouten terug."""
-        errors = []
-        for line in (self.s.get("mpv_extra") or "").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            k, sep, v = line.lstrip("-").partition("=")
-            k, v = k.strip(), v.strip()
-            if not sep:
-                v = "yes"
-            try:
-                self.player[k] = v
-            except Exception as e:
-                errors.append(f"{line}  →  {e.args[0] if e.args else e}")
-        return errors
 
     def osd(self, text, ms=2000):
         if getattr(self, "_osd_mute", False):       # bijv. serie-opnames: één samenvatting i.p.v. tien meldingen
@@ -3720,18 +3624,6 @@ class MainWindow(QMainWindow):
             self._geo_before_fs = self.saveGeometry()
             self.showFullScreen()
 
-    def apply_quality_profile(self, key):
-        """Kwaliteitsprofiel meteen toepassen (rechtsklik → Beeld → Kwaliteitsprofiel)."""
-        label, v = QUALITY_PROFILES[key]
-        self.s.update(v)
-        self.s["hwdec"] = v.get("hwdec_mode", "auto-safe") != "no"
-        try:
-            save_settings(self.s)
-        except OSError:
-            pass
-        self.apply_settings()
-        self.osd(f"Kwaliteit: {label}", 2500)
-
     # ------------------------------------------------------------ verversingssnelheid monitor
     def screen_device(self):
         try:
@@ -3933,7 +3825,7 @@ class MainWindow(QMainWindow):
             self.apply_refresh_setting()
             self._auto_refresh()
         for v, lab in [("", "Niet aanpassen (Windows-instelling)"),
-                       ("auto", "Automatisch: passend bij de zender")] + [(str(h), dmodes.label(h)) for h in dmodes.rates(dev)]:
+                       ] + [(str(h), dmodes.label(h)) for h in dmodes.rates(dev)]:
             a = m.addAction(lab + ("   ← nu" if v.isdigit() and int(v) == cur else ""), lambda v=v: choose(v))
             a.setCheckable(True)
             a.setChecked(v == mode)
@@ -4361,22 +4253,6 @@ class MainWindow(QMainWindow):
         if not quiet:
             self.osd("Deinterlacing: " + {"auto": "automatisch", "yes": "aan", "no": "uit"}[actual], 1500)
 
-    def cycle_deint(self):
-        order = ["auto", "yes", "no"]
-        cur = getattr(self, "_deint", self.s.get("deint", "auto"))
-        self.set_deint(order[(order.index(cur) + 1) % 3] if cur in order else "auto")
-
-    def deint_menu(self, parent):
-        dm = parent.addMenu("Deinterlacing")
-        grp = QActionGroup(dm)
-        cur = getattr(self, "_deint", self.s.get("deint", "auto"))
-        for key, label in self.DEINT_MODES:
-            a = dm.addAction(label, lambda k=key: self.set_deint(k))
-            a.setCheckable(True)
-            a.setChecked(cur == key)
-            grp.addAction(a)
-        return dm
-
     def seek(self, secs):
         self.trick_stop()
         if secs < 0:
@@ -4432,8 +4308,8 @@ class MainWindow(QMainWindow):
             "SPACE": self.toggle_pause,
             "WHEEL_UP": lambda: self.volume(5), "WHEEL_DOWN": lambda: self.volume(-5),
             "a": self.next_audio, "s": lambda: self.cycle("sid", "Ondertitels"),
-            "d": self.cycle_deint, "g": self.open_guide, "l": self.toggle_overlay,
-            "o": self.record_now, "p": self.open_recordings, "t": self.info_osd.toggle, "h": self.cycle_hdr_profile,
+            "g": self.open_guide, "l": self.toggle_overlay,
+            "o": self.record_now, "p": self.open_recordings, "t": self.info_osd.toggle,
             "MBTN_RIGHT": lambda: self.show_context_menu(),
             "MBTN_LEFT": self.click_timer.start, "MBTN_MID": self.toggle_mute,
             "[": lambda: self.superzoom_strength(-10), "]": lambda: self.superzoom_strength(10),
@@ -4541,14 +4417,6 @@ class MainWindow(QMainWindow):
         z.addAction("Inzoomen\t+", lambda: self.manual_zoom(ZOOM_STEP))
         z.addAction("Uitzoomen\t−", lambda: self.manual_zoom(-ZOOM_STEP))
         z.addAction(ic("restart"), "Zoom resetten\tR", self.reset_manual)
-        dq = QMenu("Beeldkwaliteit", bg)
-        dq.setIcon(ic("sparkle"))
-        self.deint_menu(dq)
-        self.refresh_menu(dq)
-        qm = dq.addMenu("Kwaliteitsprofiel")
-        for key, (label, _v) in QUALITY_PROFILES.items():
-            qm.addAction(label, lambda k=key: self.apply_quality_profile(k))
-
         # ---- Geluid en ondertitels
         am = self.audio_menu(bg)
         am.setTitle("Geluid")
@@ -4563,8 +4431,7 @@ class MainWindow(QMainWindow):
         smn.setIcon(ic("subs"))
         bg.addMenu(smn)
         bg.addSeparator()
-        bg.addMenu(dq)
-        bg.addMenu(self.hdr_menu(bg))
+        self.refresh_menu(bg)
 
         # ==== Mijn tv
         mt = sub(m, "star", "Mijn tv")
@@ -4632,7 +4499,6 @@ class MainWindow(QMainWindow):
         acm.addAction("Back-up terugzetten…", self.do_restore)
         hm = zm.addMenu(ic("help"), "Hulp")
         hm.addAction(ic("keyboard"), "Sneltoetsen\tF1", self.show_keys)
-        hm.addAction(ic("check"), "Controleer mijn systeem…", self.open_selftest)
         hm.addAction(ic("info"), "Diagnose kopiëren", self.copy_diagnosis)
         hm.addAction("Foutenlogboek openen", self.open_error_log)
         hm.addAction(ic("refresh"), "Controleren op nieuwe versie…",
@@ -4656,8 +4522,8 @@ class MainWindow(QMainWindow):
                           f"<h2 style='margin:0'>ZoomTV</h2>"
                           f"<p style='margin-top:2px'>Versie {APP_VERSION}</p>"
                           f"<p>IPTV-kijker met Superzoom, TV-gids, opnemen, films en series.</p>"
-                          f"<p style='color:gray'>Gebouwd met mpv, PySide6 (Qt) en Python {sys.version.split()[0]}.<br>"
-                          f"AI-opschaling: ArtCNN (MIT-licentie).</p>")
+                          f"<p style='color:gray'>Beeld en geluid: DirectShow met madVR en LAV Filters.<br>"
+                          f"Gebouwd met PySide6 (Qt) en Python {sys.version.split()[0]}.</p>")
 
     def _upcoming_reminders(self):
         now = time.time()
@@ -4737,11 +4603,7 @@ class MainWindow(QMainWindow):
         if len(tracks) == 1:
             if not tracks[0].get("selected"):
                 self._set_track("aid", tracks[0].get("id"))
-            # Eén spoor: A wisselt tussen beide kanalen / alleen links / alleen rechts
-            # (voor uitzendingen met twee talen in één stereospoor)
-            order = ["", "L", "R"]
-            self.set_dual(order[(order.index(self.dual_mode()) + 1) % 3])
-            return
+            return self.osd("Er is maar één audiospoor", 2000)
         ids = [t.get("id") for t in tracks]
         cur = next((t.get("id") for t in tracks if t.get("selected")), None)
         nxt = ids[(ids.index(cur) + 1) % len(ids)] if cur in ids else ids[0]
@@ -5487,10 +5349,6 @@ class MainWindow(QMainWindow):
         import backup
         backup.restore_backup(self)
 
-    def open_selftest(self):
-        from selftest import SelfTestDialog
-        SelfTestDialog(self).exec()
-
     def copy_diagnosis(self):
         """Versies, instellingen (zonder wachtwoord) en de laatste fouten naar het klembord."""
         # Alleen de laatste 3 dagen: oude meldingen van eerdere versies maken de diagnose onoverzichtelijk.
@@ -5518,47 +5376,24 @@ class MainWindow(QMainWindow):
             mpv_ver = self.prop("mpv-version") or "?"
         except Exception:
             pass
-        info = [f"ZoomTV {APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform} · {mpv_ver}",
-                f"Bron: {self.s.get('source')} · zenders: {len(self.channels)} · EPG: {len(self.epg) if self.epg else 0}",
-                f"Decoder: {self.s.get('hwdec_mode')} (actief: {self.prop('hwdec-current')}) · kwaliteit: {self.s.get('quality')} "
-                f"· RTX VSR {'aan ×%g' % self.vsr_state() if self.vsr_state() else ('gevraagd' if self.s.get('rtx_vsr') else 'uit')}"
-                f"{' (mislukt)' if getattr(self, '_vsr_failed', False) else ''} · vf {self.prop('vf')}",
-                f"Zoom: {self.zoom_mode} · Superzoom {self.s.get('superzoom_strength')}%/{self.s.get('superzoom_crop')}%",
-                f"HDR-piek scherm {self.s.get('hdr_peak') or 'auto'} · HDR: modus {self.s.get('hdr_mode')} · doorgeven {getattr(self, '_hdr_hint', None)} · "
-                f"beeld {(self.prop('video-params') or {}).get('gamma')} → scherm {(self.prop('video-target-params') or {}).get('gamma')} · "
-                f"toon {self.s.get('tone_mapping')} · SDR-piek {self.s.get('sdr_peak') or 'auto'} · {self.hdr_info()}",
-                f"OSD: kijkmodus {self.player_mode} · balk zichtbaar {self.ctl.isVisible()} {self.ctl.geometry().getRect()} "
+        info = [f"ZoomTV DS {APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform} · {mpv_ver}",
+                f"Bron: {self.s.get('source')} · zenders: {len(self.channels)} · EPG: {len(self.epg) if self.epg else 0} "
+                f"· formaat {self.s.get('xt_format')}",
+                f"Beeld: {self.prop('current-vo')} · zoom {self.zoom_mode} · Superzoom {self.s.get('superzoom_strength')}%/"
+                f"{self.s.get('superzoom_crop')}% · type {(self.prop('video-params') or {}).get('gamma')} "
+                f"· HDR automatisch {'uit' if self.s.get('hdr_mode') == 'uit' else 'aan'} · monitor {self.s.get('refresh_mode') or 'Windows-stand'}",
+                f"Geluid: {self.audio_dev_name()} · gelijk volume {'aan' if self.s.get('audio_norm') else 'uit'} "
+                f"· nachtmodus {'aan' if self.s.get('audio_night') else 'uit'} · vertraging {float(self._opt('audio-delay') or 0) * 1000:+.0f} ms",
+                f"Voorraad: {self.prop('demuxer-cache-duration')} s · bijvullen {self.prop('paused-for-cache')}",
+                f"Vensters: volledig beeld {self.player_mode} · balk {self.ctl.isVisible()} {self.ctl.geometry().getRect()} "
                 f"· muislaag {self.catcher.isVisible()} · video {self.ctl.vrect().getRect()} · app {QApplication.applicationState().name} "
                 f"· venster fs {self.isFullScreen()} · dekkend {self.s.get('osd_opaque')} · 1 cm = {self.px_per_cm():.0f} px "
-                f"· vo {self.prop('current-vo')} · d3d11-flip {self._opt('d3d11-flip')}",
-                f"Buffer: nu {self.prop('demuxer-cache-duration')} s · max {self._opt('cache-secs')} s / vooruit {self._opt('demuxer-readahead-secs')} s "
-                f"· startbuffer {self.s.get('prebuffer', 2)} s · binnenkomst {round((self.prop('cache-speed') or 0) * 8 / 1e6, 1)} Mbit/s "
-                f"· beeld {round((self.prop('video-bitrate') or 0) / 1e6, 1)} Mbit/s · bufferen {self.prop('paused-for-cache')} "
-                f"· formaat {self.s.get('xt_format')} · stream {str(self.prop('path') or '').rsplit('.', 1)[-1][:6]} "
-                f"· status {(self.prop('demuxer-cache-state') or {}).get('underrun')}/{(self.prop('demuxer-cache-state') or {}).get('eof')}",
+                f"· op {self.screen().name() if self.screen() else '?'}",
                 "Klikken: " + (" · ".join(f"{k}: {v}×" for k, v in getattr(self, "_click_stats", {}).items()) or "niets bijzonders"),
-                f"Geluid: ao {self.prop('current-ao')} · codec {self.prop('audio-codec-name')} · uit {(self.prop('audio-out-params') or {}).get('hr-channels')} "
-                f"{(self.prop('audio-out-params') or {}).get('samplerate')} Hz · formaat {(self.prop('audio-out-params') or {}).get('format')} "
-                f"· apparaat {self.audio_dev_name()} ({self.audio_mode()}) · exclusief {self.s.get('audio_exclusive')} · kanalen {self.s.get('audio_out') or 'auto-safe'}",
-                f"Prestaties: scherm {self.prop('display-fps')} Hz · vloeiend {self._opt('interpolation')} · video-sync {self._opt('video-sync')} "
-                f"· tekentempo interval {getattr(self, '_sync_iv', 1)} · flip {getattr(self, '_flip_on', None)} · 4K-licht {getattr(self, '_perf_light', None)} · weggevallen beelden {self.prop('frame-drop-count')}/"
-                f"{self.prop('decoder-frame-drop-count')} · te laat {self.prop('vo-delayed-frame-count')} "
-                f"· gemeten {self.prop('estimated-display-fps')} Hz · jitter {self.prop('vsync-jitter')} "
-                f"· mistimed {self.prop('mistimed-frame-count')} · sync actief {self.prop('display-sync-active')} "
-                f"· A-V {self.prop('avsync')} · snelheid {self.prop('video-speed-correction')}/{self.prop('audio-speed-correction')} "
-                f"· venster-scherm {self.screen().name() if self.screen() else '?'}/"
-                f" · cscale {self._opt('cscale')} "
-                f"· AI {self.s.get('ai_shader') or 'uit'}",
                 f"Schermen: {', '.join(f'{sc.name()} {sc.geometry().width()}x{sc.geometry().height()}' for sc in QApplication.screens())}",
                 "", "---- fouten.log (laatste regels) ----", tail(ERROR_LOG, 80),
                 "---- crash.log ----", crash_tail(os.path.join(SETTINGS_DIR, "crash.log"), 60, since),
-                "---- hang.log (waar ZoomTV vastliep) ----", tail(os.path.join(SETTINGS_DIR, "hang.log"), 60),
-                "---- mpv.log (fouten/waarschuwingen) ----"]
-        try:
-            with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
-                info.append("".join([l for l in f.readlines() if "][e][" in l or "][w][" in l][-40:]))
-        except OSError:
-            info.append("(geen)")
+                "---- hang.log (waar ZoomTV vastliep) ----", tail(os.path.join(SETTINGS_DIR, "hang.log"), 60)]
         QApplication.clipboard().setText(_scrub("\n".join(info)))
         QMessageBox.information(self, APP_NAME, "De diagnose staat op het klembord (zonder je wachtwoord).\n"
                                                 "Plak hem met Ctrl+V in je hulpvraag.")
@@ -5607,14 +5442,7 @@ class MainWindow(QMainWindow):
         if not tracks:
             menu.addAction("Geen audiosporen").setEnabled(False)
         menu.addSeparator()
-        adv = menu.addMenu("Meer geluidsopties")             # compact: minder vaak nodig
-        sub = adv.addMenu("Twee talen door elkaar?")
-        cur = self.dual_mode()
-        for mode, label in self.DUAL_LABELS.items():
-            a = sub.addAction(label, lambda mode=mode: self.set_dual(mode))
-            a.setCheckable(True)
-            a.setChecked(mode == cur)
-        adv.addSeparator()
+        adv = menu
         for key, label in (("audio_norm", "Gelijk volume (normaliseren)"), ("audio_night", "Nachtmodus (harde geluiden zachter)")):
             a = adv.addAction(label, lambda key=key, label=label: self.toggle_audio(key, label))
             a.setCheckable(True)
@@ -6149,9 +5977,7 @@ class MainWindow(QMainWindow):
             self.apply_live_layout()
         self.refresh_groups()
         self.logos.ua = self.s["user_agent"] or core.DEFAULT_UA
-        errs = self.apply_settings()
-        if errs:
-            QMessageBox.warning(self, "Eigen mpv-opties", "Deze opties zijn niet geaccepteerd door mpv:\n\n" + "\n".join(errs))
+        self.apply_settings()
         save_settings(self.s)
         if (self.s["source"], self.s["xt_server"], self.s["xt_user"], self.s["xt_pass"], self.s["xt_format"],
                 self.s["playlist"], self.s["epg"], self.s.get("epg_extra", ""), self.s["user_agent"]) != old:
@@ -6262,19 +6088,6 @@ class MainWindow(QMainWindow):
             self.ctl.refresh()
 
     # ------------------------------------------------------------ beeld-in-beeld
-    def open_pip(self, i):
-        if self.max_connections() <= 1 and not self.s.get("pip_warned"):
-            if QMessageBox.question(self, "Beeld-in-beeld",
-                                    "Een tweede zender gebruikt een tweede verbinding met je provider.\n"
-                                    "Je abonnement staat er maar één tegelijk toe: de provider kan dan een van "
-                                    "beide zenders stoppen.\n\nToch proberen?") != QMessageBox.Yes:
-                return
-            self.s["pip_warned"] = True
-        if getattr(self, "pip", None) is None:
-            from beeldinbeeld import PipWindow
-            self.pip = PipWindow(self)
-        self.pip.play(i)
-
     def close_pip(self):
         if getattr(self, "pip", None) is not None:
             self.pip.close_pip()

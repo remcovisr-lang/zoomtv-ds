@@ -400,7 +400,7 @@ class BarWatch:
 class _Graph:
     """Eén geopende stream/film (leeft alleen in de speler-thread)."""
 
-    def __init__(self, url, owner, size, log, renderer="madvr", zoom=None, ready=None):
+    def __init__(self, url, owner, size, log, renderer="madvr", zoom=None, ready=None, sound=None):
         self.owner = owner
         self.zoom, self.shader_key, self.win = dict(zoom or ZOOM0), None, (1, 1)
         self.shaders = self.cmd = None
@@ -446,6 +446,19 @@ class _Graph:
                 self.shaders = rend.QueryInterface(X["IExFilterConfig"])
         except Exception as e:
             log(f"DS: extra functies van {self.renderer} niet beschikbaar ({e})")
+        sound = sound or {}
+        self.sound_dev = self.tap = None
+        if sound.get("dev"):                            # gekozen geluidsapparaat; is het weg, dan het standaardapparaat
+            try:
+                import dsaudio
+                self.sound_dev = dsaudio.make_renderer(X, sound["dev"])
+                if self.sound_dev is not None:
+                    g.AddFilter(self.sound_dev, sound["dev"][:100])
+                else:
+                    log(f"DS: geluidsapparaat '{sound['dev']}' is er nu niet: standaardapparaat gebruikt")
+            except Exception as e:
+                self.sound_dev = None
+                log(f"DS: geluidsapparaat '{sound['dev']}' lukt niet ({e!r}): standaardapparaat gebruikt")
         en = src.EnumPins()
         self.pins = []
         while True:
@@ -464,6 +477,8 @@ class _Graph:
                 log(f"DS: uitgang {p.QueryId()} niet aangesloten ({e})")
             self.pins.append(f"{p.QueryId()}={'ja' if ok else 'nee'}")
         self.graph, self.src = g, src
+        if sound.get("norm") or sound.get("night") or sound.get("delay"):
+            self._add_tap(X, sound)
         self.has_video = any(x.lower().startswith("video") for x in self.pins)
         q = X["quartz"]
         self.mc = g.QueryInterface(q.IMediaControl)
@@ -509,6 +524,36 @@ class _Graph:
         self.seekable = bool(caps & AM_SEEKING_CanSeekAbsolute)
         log(f"DS: geopend in {self.open_s:.1f} s, uitgangen: {', '.join(self.pins)}, filters: {' | '.join(self.filter_names())}")
         self.diag("na openen")
+
+    def _add_tap(self, X, sound):
+        """Geluid onderweg aanpassen (dsaudio.Tap). Lukt dat niet, dan speelt alles gewoon door zonder."""
+        try:
+            import dsaudio
+            out, en = None, self.graph.EnumFilters()
+            while out is None:                          # de geluidsuitgang: waar LAV Audio op uitkomt
+                f, n = en.Next(1)
+                if not n:
+                    break
+                info = X["FILTER_INFO"]()
+                f.QueryFilterInfo(byref(info))
+                if info.pGraph:
+                    ctypes.cast(info.pGraph, POINTER(X["IUnknown"]))
+                if info.achName == "LAV Audio Decoder":
+                    pins = f.EnumPins()
+                    while True:
+                        p, k = pins.Next(1)
+                        if not k:
+                            break
+                        if p.QueryDirection() == PINDIR_OUTPUT:
+                            out = p
+            if out is None:
+                return
+            tap = dsaudio.Tap(X, sound, self.log)
+            tap.insert(self.graph, out)
+            self.tap = tap
+            self.log(f"DS: geluid aanpassen aan: {', '.join(k for k in ('norm', 'night', 'delay') if sound.get(k))} {tap.fmt}")
+        except Exception as e:
+            self.log(f"DS: geluid aanpassen lukt niet: {e!r}")
 
     def _evr_window(self, rend, size):
         """EVR heeft geen eigen venster: zelf een kindvenster maken (uitgeschakeld: muis gaat naar ZoomTV DS)."""
@@ -793,6 +838,12 @@ class _Graph:
                 fn()
             except Exception:
                 pass
+        if self.tap is not None:
+            r = self.tap.loud.report()
+            if r and (self.tap.loud.norm or self.tap.loud.night):
+                self.log(f"DS: geluid gemiddeld {r[0]:.0f} dB, na aanpassen {r[1]:.0f} dB")
+            self.tap.close()
+        self.tap = self.sound_dev = None
         self.mc = self.ev = self.ms = self.audio = self.bv = self.ss = self.vw = self.src = self.graph = None
         self.evr = self.shaders = self.cmd = self.rend = None
         gc.collect()
@@ -894,6 +945,8 @@ class _Engine:
         self.rec, self.rec_path, self.rec_url, self._cur = None, "", None, (None,)     # opname: tsrelay.Writer, bestand, zender
         self._bars, self._bars_t, self._bars_n = BarWatch(), 0.0, 0
         self.refill, self._lag_t = Refill(), 0.0
+        self._level_t = 0.0
+        self.sound = {}                             # geluidsapparaat, gelijk volume, nachtmodus, vertraging
         self.hdr_kind = ""
         self.hdr_on, self._hdr_ev, self._hdr_asked, self._hdr_at = False, threading.Event(), False, 0.0
         self.abort = lambda: False       # host_main zet hier: 'er staat al een nieuwere zender klaar'
@@ -1019,7 +1072,7 @@ class _Engine:
             self.g.close()
             self.g = None
         try:
-            self.g = _Graph(self._local, self.owner, self.size, self.log, self.renderer, self.zoom)
+            self.g = _Graph(self._local, self.owner, self.size, self.log, self.renderer, self.zoom, sound=self.sound)
         except Exception as e:
             self.log(f"DS: opnieuw openen mislukt: {e}")
             self.close()
@@ -1076,6 +1129,10 @@ class _Engine:
                 self.renderer = job[1]
                 if self.g is not None:
                     self.reopen()
+        elif kind == "sound":
+            self.set_sound(job[1])
+        elif kind == "sound-list":
+            self.sound_list()
         elif kind == "suspend":
             self.suspend()
         elif kind == "resume":
@@ -1111,6 +1168,23 @@ class _Engine:
             self.madvr_key(int(job[1]), bool(job[2]) if len(job) > 2 else False)
         self.flush()
 
+    def set_sound(self, new):
+        old, self.sound = self.sound, dict(new)
+        if self.g is None or old == new:
+            return
+        tap = self.g.tap
+        if tap is not None and all(old.get(k) == new.get(k) for k in ("dev", "delay")):
+            tap.set(new)                            # alleen gelijk volume of nachtmodus: gaat zonder onderbreking
+        else:
+            self.reopen()
+
+    def sound_list(self):
+        try:
+            import dsaudio
+            self.set(**{"audio-device-list": [{"name": "ds/" + n, "description": n} for n in dsaudio.devices(_com())]})
+        except Exception as e:
+            self.log(f"DS: geluidsapparaten opvragen lukt niet: {e!r}")
+
     def madvr_key(self, vk, ctrl):
         """Toets aan madVR geven via zijn eigen opdracht 'keyPress' (Ctrl+J = madVR-gegevens aan/uit)."""
         if self.g is None or self.g.cmd is None:
@@ -1140,7 +1214,7 @@ class _Engine:
                 kind = lv.hdr_kind() if lv is not None else None
                 if kind:
                     self.hdr_hint(seq, kind)
-                self.g = _Graph(local, self.owner, self.size, self.log, self.renderer, self.zoom, self._hdr_wait)
+                self.g = _Graph(local, self.owner, self.size, self.log, self.renderer, self.zoom, self._hdr_wait, self.sound)
             except Exception as e:
                 self.log(f"DS: openen mislukt: {e}")
                 self.relay.close()
@@ -1371,6 +1445,12 @@ class _Engine:
         paused = bool(self.state.get("pause"))
         if pos is not None and pos != self._last_pos:
             self._last_pos, self._last_pos_t = pos, now
+        tap = g.tap
+        if tap is not None and now - self._level_t > 2 and (tap.loud.norm or tap.loud.night):
+            self._level_t = now
+            r = tap.loud.report(False)
+            if r:
+                self.set(**{"audio-level": [round(r[0], 1), round(r[1], 1)]})
         stalled = bool(self.refill.since) or not paused and pos is not None and now - self._last_pos_t > 1.5
         self.set(**{"time-pos": pos, "duration": dur, "core-idle": paused or stalled, "paused-for-cache": stalled})
         try:                                             # beeldmaat (net) bekend of veranderd: opnieuw plaatsen
@@ -1413,6 +1493,12 @@ def check():
             out.append(f"{name}: goed")
         except Exception as e:
             out.append(f"{name}: ONTBREEKT ({e})")
+    try:
+        import dsaudio
+        comtypes.CoCreateInstance(X["GUID"](dsaudio.CLSID_Grabber), interface=X["IBaseFilter"], clsctx=comtypes.CLSCTX_INPROC_SERVER)
+        out.append(f"geluid aanpassen: goed ({len(dsaudio.devices(X))} apparaten)")
+    except Exception as e:
+        out.append(f"geluid aanpassen: ONTBREEKT ({e!r})")
     out.append(f"doorgeefluik: goed ({len(tsrelay.__name__)})")
     return out
 
@@ -1529,7 +1615,7 @@ class DSPlayer:
                        "core-idle": True, "eof-reached": False, "current-vo": "madVR", "current-ao": "DirectSound",
                        "hwdec-current": "LAV", "track-list": [], "vid": None, "aid": None, "sid": None,
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
-        self._opts, self._recorded = {}, False
+        self._opts, self._recorded, self._sound = {}, False, {}
         self.on_text = None                         # on_text(tekst, ms): korte melding in beeld
         self.on_hdr, self.hdr_on = None, False      # on_hdr("pq"/"hlg"/"sdr"): beeldtype al bekend tijdens het openen
         self.rec_ago = 0.0                          # opname: zoveel s vóór live beginnen (None = vanaf wat je ziet)
@@ -1582,6 +1668,9 @@ class DSPlayer:
             self._send(["place", *self._size])
         for k in ("volume", "mute"):
             self._send(["set", k, self._cache.get(k)])
+        self._send(["sound-list"])
+        if self._sound:
+            self._send(["sound", self._sound])
         self._send(["renderer", self._renderer])
         self._send(["zoom", self._zoom])
         if self._opts.get("stream-record"):          # speler was gecrasht tijdens een opname: verder in hetzelfde bestand
@@ -1792,7 +1881,7 @@ class DSPlayer:
                 return self._cache[name]
         if name in ("video-zoom", "video-pan-x", "video-pan-y"):
             return self._zoom[name]
-        return self._opts.get(name)
+        return self._opts.get(name, 0.0 if name == "audio-delay" else None)
 
     def __setitem__(self, name, value):
         self._opts[name] = value
@@ -1807,6 +1896,14 @@ class DSPlayer:
             return
         if name in ("video-zoom", "video-pan-x", "video-pan-y"):
             self.set_zoom(**{name: max(-2.0, min(3.0, float(value)))})
+        if name in ("audio-device", "audio-delay", "af"):
+            dev, af = str(self._opts.get("audio-device") or ""), str(self._opts.get("af") or "").split(",")
+            snd = {"dev": dev[3:] if dev.startswith("ds/") else "", "norm": "norm" in af, "night": "night" in af,
+                   "delay": round(float(self._opts.get("audio-delay") or 0), 3)}
+            if snd != self._sound:
+                self._sound = snd
+                self._send(["sound", snd])
+            return
         if name in ("pause", "volume", "mute", "speed", "aid", "sid", "vid"):
             if isinstance(value, bool):
                 value = "yes" if value else "no"

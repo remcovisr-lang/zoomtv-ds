@@ -19,7 +19,8 @@ from PySide6.QtWidgets import QApplication
 ENV, ENV_SCREEN = "ZOOMTVDS_SCHERM2", "ZOOMTVDS_SCHERMNAAM"          # naam van de verbinding, scherm om op te openen
 SECOND = bool(os.environ.get(ENV))
 # wat de tweede zelf onthoudt; de rest volgt steeds de eerste (thema, accounts, lijsten, ondertitelstijl, ...)
-OWN = ("volume", "win_geometry", "zoom_default", "superzoom_strength", "superzoom_crop", "ds_renderer", "osd_layout", "recordings", "ttx_mix")
+OWN = ("volume", "win_geometry", "zoom_default", "superzoom_strength", "superzoom_crop", "ds_renderer", "osd_layout", "recordings", "ttx_mix",
+       "audio_device", "audio_recent")
 
 
 def ident(a):

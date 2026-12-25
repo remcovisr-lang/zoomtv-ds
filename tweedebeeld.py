@@ -822,6 +822,8 @@ class SecondWindow(QWidget):
                                             self.main.s.get("ds_renderer") or "madvr", second=True)
             self.player["volume"] = self.vol.value()
             self.player["mute"] = True
+            for k in ("audio-device", "af"):             # zelfde geluidsapparaat en instellingen als het grote beeld
+                self.player[k] = self.main._opt(k) or ""
             self._zoom()
         return self.player
 

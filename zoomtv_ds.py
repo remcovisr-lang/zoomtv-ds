@@ -224,7 +224,7 @@ M = Z.MainWindow
 M.init_player = init_player
 for _name in ("update_vsr", "_flip_tick", "_apply_shaders", "_after_win_hdr", "_apply_hdr_peak", "_perf_adapt", "_check_passthrough",
               "update_present", "_set_fps_override", "_auto_refresh", "_set_aspect_override", "clear_superzoom", "_speed_check",
-              "_restore_hz", "_kick_video"):
+              "_kick_video"):
     if hasattr(M, _name):
         setattr(M, _name, _nothing)
 _orig_vod_watchdog = M._vod_watchdog
@@ -430,6 +430,20 @@ def _set_renderer(self, key):
 
 
 M.build_context_menu = _build_context_menu
+_orig_apply_settings = M.apply_settings
+
+
+def _apply_settings(self):
+    if not str(self.s.get("audio_device") or "auto").startswith("ds/"):          # oude keuze van de mpv-versie
+        self.s["audio_device"] = "auto"
+    if self.s.get("refresh_mode") == "auto":
+        self.s["refresh_mode"] = ""
+    _orig_apply_settings(self)
+    if self.player:
+        self.player.set_renderer(self.s.get("ds_renderer") or "madvr")
+
+
+M.apply_settings = _apply_settings
 _orig_handle_key = M.handle_key
 
 
@@ -647,7 +661,6 @@ def _switch_account(self, i):
 
 M.switch_account = _switch_account
 # De zelftest van ZoomTV test mpv; hier zinloos, en het venster liep erop vast (hang.log 24-12 15:54).
-M.open_selftest = lambda self: self.osd("De zelftest is voor de gewone ZoomTV (mpv), niet voor ZoomTV DS", 4000)
 
 
 _orig_diagnosis = M.copy_diagnosis

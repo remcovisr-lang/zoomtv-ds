@@ -4,7 +4,7 @@ import os
 from PySide6.QtCore import QLibraryInfo
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-datas = [('zoomtv.ico', '.'), ('shaders', 'shaders')] + collect_data_files('tzdata')
+datas = [('zoomtv.ico', '.')] + collect_data_files('tzdata')
 qm = os.path.join(QLibraryInfo.path(QLibraryInfo.TranslationsPath), 'qtbase_nl.qm')
 if os.path.exists(qm):
     datas.append((qm, 'translations'))
