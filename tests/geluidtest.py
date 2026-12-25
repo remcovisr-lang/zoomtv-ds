@@ -1,5 +1,5 @@
 """Test op de pc: gelijk volume, nachtmodus, vertraging en geluidsapparaat kiezen. Een deel is stil (volume 0), daarna ongeveer
-20 seconden zachte piepjes: daarmee wordt gemeten of het geluid echt eerder of later komt. Resultaat: geluidtest.log."""
+25 seconden heel zachte piepjes: daarmee wordt gemeten of het geluid echt eerder of later komt. Resultaat: geluidtest.log."""
 import ctypes
 import os
 import sys
@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 os.chdir(HERE)
 import dsengine as d                                             # noqa: E402
-from PySide6.QtCore import Qt, QTimer                            # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QTimer                            # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget              # noqa: E402
 
 F = open(os.path.join(HERE, "geluidtest.log"), "w", encoding="utf-8", buffering=1)
@@ -132,34 +132,44 @@ def main():
         a = p.position()
         QTimer.singleShot(1000, lambda: check("onbekend apparaat: standaard", 0.6 < p.position() - a < 1.5 and any("is er nu niet" in x for x in lines)))
 
-    def onset(delay):
-        """Wanneer in de 2 seconden komt het piepje echt uit de geluidskaart? (0 = gelijk met het beeld)"""
-        read, bins = st.setdefault("meter", None) or meter(), [0.0] * 100
+    def frame():
+        """Beeldnummer (0-255) dat nu echt op het scherm staat: 8 vakken"""
+        pt = w.mapToGlobal(QPoint(0, 0)) - w.screen().geometry().topLeft()
+        im = w.screen().grabWindow(0, pt.x(), pt.y() + 138, 640, 4).toImage()
+        k = im.width() / 8
+        return sum((im.pixelColor(int((i + 0.5) * k), im.height() // 2).lightness() > 128) << i for i in range(8))
+
+    def onset():
+        """Hoeveel seconden komt het geluid na het beeld? Elk piepje hoort bij een beeldnummer dat een veelvoud van 50 is."""
+        read = st.setdefault("meter", None) or meter()
         st["meter"] = read
-        t0 = time.time()
-        while time.time() - t0 < 6.2:
+        t0, was, hits, top = time.time(), 0.0, [], 0.0
+        loud = 0.0
+        while time.time() - t0 < 7:
             app.processEvents()
-            pos = p.position()
-            if pos is not None:
-                k = int(pos % 2 * 50) % 100
-                bins[k] = max(bins[k], read()) if bins[k] else read()
-            time.sleep(0.004)
-        top, low = max(bins), sorted(bins)[50]
-        on = [k for k in range(100) if bins[k] > (top + low) / 2 and bins[k - 1] <= (top + low) / 2]
-        if top < low * 2 + 0.001 or not on:
-            return None, top, low
-        s = max(on, key=lambda k: sum(bins[(k + j) % 100] for j in range(8)))
-        v = s / 50
-        return (v if v < 1.2 else v - 2), top, low
+            v = read()
+            top = max(top, v)
+            if v > 0.004 and was <= 0.004 and time.time() - loud > 0.6:      # begin van een piepje
+                n, pos = frame(), p.position() or 0
+                n += 256 * round((pos * 25 - n) / 256)
+                hits.append((n / 25 + 1) % 2 - 1)
+            if v > 0.004:
+                loud = time.time()
+            was = v
+            time.sleep(0.003)
+        hits.sort()
+        return (hits[len(hits) // 2] if hits else None), top, hits
 
     def measure(delay):
-        v, top, low = onset(delay)
+        v, top, hits = onset()
         st[delay] = v
-        log(f"vertraging {delay:+.1f} s: piepje op {v} s (piek {top:.3f}, rust {low:.3f})")
+        log(f"vertraging {delay:+.1f} s: geluid komt {v} s na het beeld (piek {top:.3f}, piepjes {[round(h, 2) for h in hits]})")
         if delay and v is not None and st.get(0) is not None:
             check(f"vertraging {delay:+.1f} s", abs(v - st[0] - delay) < 0.13, f"gemeten {v - st[0]:+.2f} s")
         elif delay:
             check(f"vertraging {delay:+.1f} s", False, "niet te meten (ander geluid op de pc?)")
+        else:
+            check("geluid gelijk met het beeld", v is not None and abs(v) < 0.15, str(v))
 
     def zap():
         """De testzender is nu stilgevallen: zappen mag dan niet blijven hangen"""
@@ -180,9 +190,12 @@ def main():
         app.quit()
     steps = [(10500, lambda: (p.__setitem__("af", "norm"), play("luid.ts"))), (8500, quiet), (2000, loud), (100, live),
              (2500, devs), (3000, dev_ok), (1500, dev_gone), (2500, zap),
-             (3000, lambda: (p.__setitem__("audio-device", "auto"), p.__setitem__("af", ""), p.__setitem__("volume", 35))),
+             (3000, lambda: (p.__setitem__("audio-device", "auto"), p.__setitem__("af", ""), p.__setitem__("volume", 6))),
              (100, lambda: measure(0)), (2500, lambda: p.__setitem__("audio-delay", 0.4)), (100, lambda: measure(0.4)),
              (2500, lambda: p.__setitem__("audio-delay", -0.4)), (100, lambda: measure(-0.4)), (100, done)]
+
+    if "kort" in sys.argv:                                       # alleen gelijkloop van beeld en geluid
+        steps = [(2500, lambda: (p.__setitem__("volume", 6), play("puls.ts")))] + steps[-6:]
 
     def nxt(i=0):
         if i >= len(steps):
