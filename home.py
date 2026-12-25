@@ -112,7 +112,7 @@ class NowCardDelegate(QStyledItemDelegate):
         p.setFont(self.f_now)
         ev = "" if cur else event_label(getattr(c, "event_ts", 0))
         p.setPen(QColor(T.ACCENT) if ev and not ev.startswith("afgelopen") else QColor(T.SUBTLE))
-        now_txt = (cur[2] or "") if cur else (ev or "Geen programma-informatie")
+        now_txt = (cur[2] or "") if cur else (ev or "Geen programmagegevens")
         p.drawText(QRect(tx, r.top() + 27, tw, 20), Qt.AlignLeft | Qt.AlignVCenter,
                    QFontMetrics(self.f_now).elidedText(now_txt, Qt.ElideRight, tw))
         if not cur and ev and c.group:
@@ -467,10 +467,10 @@ class HomePage(QWidget):
         grid = QGridLayout()
         grid.setSpacing(16)
         m = main
-        self.t_live = Tile("tv", "Live TV", lambda: m.go("live"))
+        self.t_live = Tile("tv", "Live tv", lambda: m.go("live"))
         self.t_movies = Tile("film", "Films", lambda: m.go("movies"))
         self.t_series = Tile("series", "Series", lambda: m.go("series"))
-        self.t_guide = Tile("guide", "TV-gids", m.open_guide)
+        self.t_guide = Tile("guide", "Tv-gids", m.open_guide)
         self.t_recs = Tile("rec", "Opnames", lambda: m.go("recs"))
         self.t_search = Tile("search", "Zoeken", lambda: m.open_search())
         # Eén rustige rij van zes gelijke tegels: voorheen rekten de tegels uit tot het halve scherm en
@@ -490,8 +490,7 @@ class HomePage(QWidget):
                               NowCardDelegate(main, self))
         self.favs.itemClicked.connect(self._recent_click)
         v.addWidget(self.favs)
-        self.fav_tip = QLabel("Tip: maak een zender favoriet met Ctrl+D (of rechtsklik → Mijn tv). "
-                              "Hier zie je dan meteen wat er nu op je favorieten is.")
+        self.fav_tip = QLabel("Voeg zenders toe aan je favorieten met Ctrl+D. Hier zie je dan wat er nu op is.")
         self.fav_tip.setObjectName("Muted")
         self.fav_tip.setWordWrap(True)
         v.addWidget(self.fav_tip)
@@ -530,7 +529,7 @@ class HomePage(QWidget):
         from PySide6.QtWidgets import QPushButton
         wipe = QPushButton()
         wipe.setIcon(T.micon("trash", 14))
-        wipe.setToolTip("Verder kijken wissen: kies welke films/series eruit mogen")
+        wipe.setToolTip("Verder kijken opruimen")
         wipe.setStyleSheet("QPushButton { padding:3px 7px; }")
         wipe.clicked.connect(lambda: resume_clear_dialog(main))
         ct.addWidget(wipe)
@@ -571,14 +570,14 @@ class HomePage(QWidget):
         m = self.main
         h = dt.datetime.now().hour
         self.hello.setText("Goedemorgen" if 5 <= h < 12 else "Goedemiddag" if 12 <= h < 18 else
-                           "Goedenavond" if h >= 18 else "Goedenacht")
+                           "Goedenavond" if h >= 18 else "Goedenavond")
         # Zelfde aantal als 'Alle zenders' bij Live TV: verborgen groepen tellen niet mee.
         try:
             n_vis = len(m.channels_in_group(0))
         except Exception:
             n_vis = len(m.channels)
         if not m.channels:
-            self.subhello.setText("Geen account ingesteld — menu ☰ → Account en playlist → Xtream Codes-account (Ctrl+K)")
+            self.subhello.setText("Welkom bij ZoomTV. Voeg een account toe om te beginnen.")
         else:
             n_rem = len(m._upcoming_reminders()) if hasattr(m, "_upcoming_reminders") else 0
             # De klok staat al rechtsboven; hier alleen wat er te kijken is.
@@ -594,7 +593,7 @@ class HomePage(QWidget):
         n_done = sum(1 for r in m.recs if r["status"] == "klaar")
         self.t_recs.sub.setText(f"{n_done} opgenomen · {n_plan} gepland" if (n_done or n_plan)
                                 else "Nog geen opnames")
-        self.t_guide.sub.setText("Wat is er nu en straks")
+        self.t_guide.sub.setText("Nu en straks op tv")
         self.t_search.sub.setText("Zenders, programma's, films en series")
         self._fill_favs()
         self.fav_tip.setVisible(bool(m.channels) and not self.favs.count())
@@ -697,7 +696,7 @@ class HomePage(QWidget):
         m.s["history"] = [u for u in m.s.get("history", []) if u != url]
         m.save_now()
         self.refresh()
-        m.osd(f"{m.channels[i].name} uit Laatst gekeken gehaald", 2000)
+        m.osd(f"{m.channels[i].name} verwijderd uit Laatst gekeken", 2000)
 
     def _recent_click(self, it):
         self.main.go("live")
@@ -713,9 +712,9 @@ class HomePage(QWidget):
         menu = QMenu(self)
         T.menu_header(menu, v.get("title", "") or "Verder kijken", "title")
         menu.addAction(T.micon("play"), "Verder kijken", lambda: self._cont_click(it))
-        menu.addAction(T.micon("trash"), "Weghalen uit Verder kijken", lambda: self.main.remove_resume([url]))
+        menu.addAction(T.micon("trash"), "Verwijderen uit Verder kijken", lambda: self.main.remove_resume([url]))
         menu.addSeparator()
-        menu.addAction(T.micon("trash"), "Meer wissen…", lambda: resume_clear_dialog(self.main))
+        menu.addAction(T.micon("trash"), "Verder kijken opruimen…", lambda: resume_clear_dialog(self.main))
         menu.exec(self.cont.viewport().mapToGlobal(pt))
 
     def _cont_click(self, it):
@@ -730,12 +729,12 @@ def resume_clear_dialog(main, kind=None):
     from PySide6.QtWidgets import QDialog, QListWidgetItem, QPushButton, QDialogButtonBox
     store = main.s.get("vod_pos", {})
     d = QDialog(main)
-    d.setWindowTitle("Verder kijken wissen")
+    d.setWindowTitle("Verder kijken opruimen")
     d.setObjectName("ResumeDlg")
     d.setStyleSheet(f"#ResumeDlg {{ background:{T.OSD_SOLID}; }}")
     d.resize(640, 560)
     v = QVBoxLayout(d)
-    head = QLabel("Vink aan wat uit <b>Verder kijken</b> mag. Je kijkpositie van die titels wordt dan vergeten.")
+    head = QLabel("Selecteer de titels die je uit <b>Verder kijken</b> wilt verwijderen. De kijkpositie wordt dan gewist.")
     head.setWordWrap(True)
     v.addWidget(head)
     lst = QListWidget()
@@ -757,11 +756,11 @@ def resume_clear_dialog(main, kind=None):
         li.setData(Qt.UserRole, url)
         lst.addItem(li)
     if not lst.count():
-        lst.addItem("Er staat niets in Verder kijken.")
+        lst.addItem("Verder kijken is leeg.")
     lst.itemClicked.connect(lambda li: li.data(Qt.UserRole) and li.setCheckState(
         Qt.Unchecked if li.checkState() == Qt.Checked else Qt.Checked))
     row = QHBoxLayout()
-    all_b, none_b = QPushButton("Alles aanvinken"), QPushButton("Niets aanvinken")
+    all_b, none_b = QPushButton("Alles selecteren"), QPushButton("Niets selecteren")
     all_b.clicked.connect(lambda: [lst.item(i).setCheckState(Qt.Checked) for i in range(lst.count())
                                    if lst.item(i).data(Qt.UserRole)])
     none_b.clicked.connect(lambda: [lst.item(i).setCheckState(Qt.Unchecked) for i in range(lst.count())
@@ -771,7 +770,7 @@ def resume_clear_dialog(main, kind=None):
     row.addStretch(1)
     v.addLayout(row)
     bb = QDialogButtonBox()
-    wipe = bb.addButton("Aangevinkte wissen", QDialogButtonBox.AcceptRole)
+    wipe = bb.addButton("Selectie verwijderen", QDialogButtonBox.AcceptRole)
     wipe.setIcon(T.micon("trash", 16))
     bb.addButton("Sluiten", QDialogButtonBox.RejectRole)
     bb.accepted.connect(d.accept)

@@ -102,8 +102,7 @@ class Updater(QObject):
         self._busy = False
         if manual:
             QMessageBox.information(self.main, "Bijwerken",
-                                    "Controleren op een nieuwe versie lukte nu niet.\n\n"
-                                    f"Details: {err}")
+                                    f"Zoeken naar updates is niet gelukt. Controleer je internetverbinding.\n\nDetails: {err}")
 
     def _on_found(self, info, manual):
         self._busy = False
@@ -111,7 +110,7 @@ class Updater(QObject):
         s["update_checked_at"] = time.time()
         if not info or not is_newer(info["version"], self.version):
             if manual:
-                QMessageBox.information(self.main, "Bijwerken", f"Je hebt de nieuwste versie ({self.version}).")
+                QMessageBox.information(self.main, "Bijwerken", f"ZoomTV is bijgewerkt (versie {self.version}).")
             return
         ver = info["version"].lstrip("vV")
         if not manual and s.get("update_skip") == ver:
@@ -132,8 +131,7 @@ class Updater(QObject):
         elif box.clickedButton() is now_b:
             if not self.frozen:
                 QMessageBox.information(self.main, "Bijwerken",
-                                        "Je draait ZoomTV DS met start.bat. Start de geïnstalleerde ZoomTV DS om bij te werken, of haal de installer "
-                                        f"op via GitHub.\n\n{info.get('page', '')}")
+                                        "Bijwerken kan alleen vanuit de geïnstalleerde versie van ZoomTV DS.")
                 return
             self._download(info, ver)
 
@@ -198,7 +196,7 @@ class Updater(QObject):
             self._dlg.close()
             self._dlg = None
         if err != "geannuleerd":
-            QMessageBox.warning(self.main, "Bijwerken", f"Downloaden is mislukt:\n{err}")
+            QMessageBox.warning(self.main, "Bijwerken", f"Downloaden is niet gelukt.\n\nDetails: {err}")
 
     def _on_downloaded(self, path):
         if self._dlg is not None:
@@ -221,7 +219,7 @@ class Updater(QObject):
             subprocess.Popen([path, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
                              close_fds=True)
         except OSError as e:
-            QMessageBox.warning(self.main, "Bijwerken", f"De installer kon niet gestart worden:\n{e}")
+            QMessageBox.warning(self.main, "Bijwerken", f"De update kon niet worden gestart.\n\nDetails: {e}")
             return
         self.main._quit_for_real = True
         self.main.close()

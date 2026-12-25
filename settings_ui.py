@@ -117,31 +117,31 @@ class SettingsDialog(QDialog):
         for label, w in self.xt_rows:
             f.addRow(label, w)
         self.epg = QLineEdit(s["epg"])
-        self.epg.setPlaceholderText("Leeg = automatisch (Xtream-server of url-tvg uit de playlist)")
-        f.addRow("TV-gids (XMLTV):", self._with_browse(self.epg, "XMLTV (*.xml *.gz);;Alle bestanden (*)"))
+        self.epg.setPlaceholderText("Laat leeg voor automatisch")
+        f.addRow("Tv-gids (XMLTV):", self._with_browse(self.epg, "XMLTV (*.xml *.gz);;Alle bestanden (*)"))
         self.epg_extra = QLineEdit(s.get("epg_extra", ""))
-        self.epg_extra.setPlaceholderText("Optioneel: tweede gids voor zenders zonder programma-informatie")
-        self.epg_extra.setToolTip("Een extra XMLTV-gids (adres of bestand). Alleen zenders die in je eigen gids\n"
+        self.epg_extra.setPlaceholderText("Optioneel: tweede gids voor zenders zonder programmagegevens")
+        self.epg_extra.setToolTip("Een extra XMLtv-gids (adres of bestand). Alleen zenders die in je eigen gids\n"
                                   "ontbreken worden hieruit aangevuld. Een zender zelf aan de gids koppelen:\n"
-                                  "rechtsklik op de zender > Gids koppelen…")
-        f.addRow("Extra TV-gids:", self._with_browse(self.epg_extra, "XMLTV (*.xml *.gz);;Alle bestanden (*)"))
+                                  "klik met rechts op de zender > Tv-gids koppelen…")
+        f.addRow("Extra tv-gids:", self._with_browse(self.epg_extra, "XMLTV (*.xml *.gz);;Alle bestanden (*)"))
         self.ua = QLineEdit(s["user_agent"])
-        self.ua.setPlaceholderText(f"Leeg = standaard ({core.DEFAULT_UA})")
+        self.ua.setPlaceholderText(f"Laat leeg voor standaard ({core.DEFAULT_UA})")
         self.ua.setToolTip("Hoe ZoomTV zich bij de server meldt. Alleen invullen als je provider daarom vraagt.")
         f.addRow("User-Agent (optioneel):", self.ua)
 
         f = self._page("Beeld")
         self.renderer = QComboBox()
-        for key, label in (("madvr", "madVR (mooiste beeld, aanbevolen)"), ("mpcvr", "MPC Video Renderer (lichter voor de videokaart)"),
-                           ("evr", "EVR (eenvoudig, zonder Superzoom)")):
+        for key, label in (("madvr", "madVR (beste kwaliteit, aanbevolen)"), ("mpcvr", "MPC Video Renderer (minder belastend)"),
+                           ("evr", "EVR (basis, geen Superzoom)")):
             self.renderer.addItem(label, key)
         self.renderer.setCurrentIndex(max(0, self.renderer.findData(s.get("ds_renderer") or "madvr")))
         self.renderer.setToolTip("Waarmee het beeld getekend wordt. Kleur, HDR en opschalen stel je in bij madVR zelf\n"
                                  "(pictogram rechtsonder bij de klok).")
-        f.addRow("Beeldweergave:", self.renderer)
-        self.hdr = QCheckBox("HDR automatisch: Windows-HDR aan bij HDR-beeld, daarna weer uit")
+        f.addRow("Videoweergave:", self.renderer)
+        self.hdr = QCheckBox("HDR automatisch in- en uitschakelen")
         self.hdr.setChecked((s.get("hdr_mode") or "auto") != "uit")
-        self.hdr.setToolTip("Uit = ZoomTV laat de HDR-stand van Windows met rust.")
+        self.hdr.setToolTip("ZoomTV schakelt HDR in Windows in bij HDR-beelden en daarna weer uit.")
         f.addRow(self.hdr)
         f_beeld = f
         f = self._page("Geluid")
@@ -152,14 +152,14 @@ class SettingsDialog(QDialog):
             self.adev.addItem(desc, n)
         cur_dev = s.get("audio_device") or "auto"
         if self.adev.findData(cur_dev) < 0 and cur_dev.startswith("ds/"):
-            self.adev.addItem(cur_dev[3:] + "  (nu niet aangesloten)", cur_dev)
+            self.adev.addItem(cur_dev[3:] + "  (niet aangesloten)", cur_dev)
         self.adev.setCurrentIndex(max(0, self.adev.findData(cur_dev)))
         self.adev.setToolTip("Bijvoorbeeld je headset of versterker. Is het apparaat er niet, dan gaat het geluid naar\nhet standaardapparaat van Windows.")
         f.addRow("Geluid naar:", self.adev)
         f_geluid = f
         f = f_beeld
         self.refresh = QComboBox()
-        self.refresh.addItem("Niet aanpassen (Windows-instelling)", "")
+        self.refresh.addItem("Windows-instelling gebruiken", "")
         dev = None
         try:
             dev = dmodes.device_for(parent.screen())
@@ -174,9 +174,9 @@ class SettingsDialog(QDialog):
                                 "300 Hz past op 50 én 60 fps. Tijdelijk: bij afsluiten gaat de monitor terug.")
         if not dmodes.AVAILABLE:
             self.refresh.setEnabled(False)
-            self.refresh.setToolTip("Alleen op Windows")
+            self.refresh.setToolTip("Niet beschikbaar op dit systeem")
         f.addRow("Verversingssnelheid:", self.refresh)
-        self.osd_opaque = QCheckBox("Menu's en balken dekkend tonen (alleen als noodoplossing: harde, niet-doorzichtige balken; na herstart)")
+        self.osd_opaque = QCheckBox("Menu's zonder doorzichtigheid tonen (na opnieuw opstarten)")
         self.osd_opaque.setChecked(bool(s.get("osd_opaque")))
         f = self._page("Uiterlijk")
         self.theme = QComboBox()
@@ -187,12 +187,11 @@ class SettingsDialog(QDialog):
         self.theme.setToolTip("Kleuren van alle schermen, menu's en balken. Wordt toegepast na een herstart van ZoomTV.")
         f.addRow("Kleurthema:", self.theme)
         self.live_lay = QComboBox()
-        self.live_lay.addItem("Beeld + gids: groot beeld, zenders rechts, gids eronder (aanbevolen)", "gids")
-        self.live_lay.addItem("Klassiek: zenders links, beeld rechts met infovak", "klassiek")
+        self.live_lay.addItem("Beeld met gids (aanbevolen)", "gids")
+        self.live_lay.addItem("Klassiek", "klassiek")
         self.live_lay.setCurrentIndex(max(0, self.live_lay.findData(s.get("live_layout") or "gids")))
-        self.live_lay.setToolTip("Indeling van de pagina Live TV. Zelf de volgorde kiezen en meer:\n"
-                                 "☰ > Uiterlijk > Indeling Live TV aanpassen…")
-        f.addRow("Indeling Live TV:", self.live_lay)
+        self.live_lay.setToolTip("Indeling van de pagina Live tv. De volgorde wijzig je via\nhet menu: ZoomTV > Uiterlijk > Indeling van Live tv…")
+        f.addRow("Indeling Live tv:", self.live_lay)
         self.ui_scale = QComboBox()
         for v, lab in ((1.0, "100% (normaal)"), (1.15, "115%"), (1.25, "125% (aanbevolen voor 34 inch)"),
                        (1.5, "150%"), (1.75, "175%")):
@@ -219,22 +218,22 @@ class SettingsDialog(QDialog):
         oph.setContentsMargins(0, 0, 0, 0)
         oph.addWidget(self.osd_op, 1)
         oph.addWidget(self.osd_op_lbl)
-        self.gcol = QCheckBox("Aparte groepenkolom naast de zenders (oude indeling)")
+        self.gcol = QCheckBox("Zendergroepen in een aparte kolom")
         self.gcol.setChecked(bool(s.get("groups_column", False)))
-        self.pv_ctl = QCheckBox("Bedieningsbalk ook over het kleine beeld (muis boven het beeld)")
+        self.pv_ctl = QCheckBox("Bedieningsbalk ook tonen in het kleine beeld")
         self.pv_ctl.setChecked(bool(s.get("preview_controls", True)))
-        self.bdesc = QCheckBox("Omschrijving van het programma / de film in de zenderbalk (toets I)")
+        self.bdesc = QCheckBox("Programmaomschrijving in de zenderbalk")
         self.bdesc.setChecked(bool(s.get("banner_desc", True)))
-        self.oled = QCheckBox("OLED-bescherming (menu's en balken verschuiven af en toe, blijvende labels dimmen, balk sneller weg)")
+        self.oled = QCheckBox("OLED-bescherming (tegen inbranden)")
         self.oled.setChecked(bool(s.get("oled_protect", True)))
         f.addRow("Doorzichtigheid menu's:", opw)
         self._opw = opw
-        self.logos_cb = QCheckBox("Zenderlogo's tonen (zenderlijst, gids, startscherm)")
+        self.logos_cb = QCheckBox("Zenderlogo's tonen")
         self.logos_cb.setChecked(bool(s.get("show_logos", True)))
         f.addRow(self.logos_cb)
-        self.clean_cb = QCheckBox("Nette zendernamen ('NL: NPO 1 ¹⁰⁸⁰ᵖ' wordt 'NPO 1', kwaliteit als label)")
+        self.clean_cb = QCheckBox("Zendernamen opschonen (NL: NPO 1 wordt NPO 1)")
         self.clean_cb.setToolTip("Haalt de landcode vóór de naam en het kwaliteitslabel in superschrift weg.\n"
-                                 "Zoeken en de TV-gids werken gewoon door; uitzetten toont weer de namen van je provider.")
+                                 "Zoeken en de tv-gids werken gewoon door; uitschakelen toont weer de namen van je provider.")
         self.clean_cb.setChecked(bool(s.get("clean_names", True)))
         f.addRow(self.clean_cb)
         f.addRow(self.bdesc)
@@ -244,14 +243,14 @@ class SettingsDialog(QDialog):
         self.blank_min.setSpecialValueText("uit")
         self.blank_min.setValue(int(s.get("blank_after_min", 5) or 0))
         self.blank_min.setToolTip("Staat het beeld op pauze en doe je niets, dan wordt het na deze tijd zwart\n"
-                                  "(goed voor OLED). Muis bewegen, een toets of klikken = beeld terug.")
+                                  "(goed voor OLED). Beweeg de muis of druk op een toets om verder te gaan.")
         f.addRow(self.gcol)
         f.addRow(self.osd_opaque)
         f.addRow(self.oled)
-        f.addRow("Beeld zwart bij pauze na:", self.blank_min)
+        f.addRow("Scherm zwart bij pauze na:", self.blank_min)
         self.osd_opaque.setObjectName("Muted")
         f = self._page("Bediening")
-        self.bar_bottom = QCheckBox("Bedieningsbalk alleen tonen als de muis onderaan het scherm komt")
+        self.bar_bottom = QCheckBox("Bedieningsbalk alleen tonen onder in het scherm")
         self.bar_bottom.setChecked(bool(s.get("bar_bottom", True)))
         self.bar_bottom.setToolTip("Aan: de balk komt pas als de muis in de onderste strook komt, en verdwijnt snel\n"
                                    "als je met de muis van de balk af gaat. Uit: elke muisbeweging toont de balk.")
@@ -262,18 +261,18 @@ class SettingsDialog(QDialog):
         self.bar_zone.setEnabled(self.bar_bottom.isChecked())
         self.bar_bottom.toggled.connect(self.bar_zone.setEnabled)
         f.addRow(self.bar_bottom)
-        f.addRow("Onderste strook:", self.bar_zone)
+        f.addRow("Hoogte van dat gebied:", self.bar_zone)
         self.list_zone = QSpinBox()
         self.list_zone.setRange(1, 10)
         self.list_zone.setSuffix(" cm vanaf de linkerrand")
         self.list_zone.setValue(int(s.get("list_zone_cm", 3) or 3))
         self.list_zone.setToolTip("Volledig beeld: komt de muis zo dicht bij de linkerrand, dan schuift de zenderlijst in beeld.\n"
                                   "Ga je met de muis van de lijst af, dan verdwijnt hij weer snel.")
-        f.addRow("Zenderlijst links tonen binnen:", self.list_zone)
-        f.addRow("Muisaanwijzer tonen na beweging van:", self.mouse_cm)
+        f.addRow("Zenderlijst tonen bij linkerrand:", self.list_zone)
+        f.addRow("Muisaanwijzer tonen na:", self.mouse_cm)
         f.addRow(self.pv_ctl)
         # telefoon als afstandsbediening
-        self.remote_cb = QCheckBox("Telefoon als afstandsbediening (via je wifi)")
+        self.remote_cb = QCheckBox("Telefoon als afstandsbediening gebruiken")
         self.remote_cb.setChecked(bool(s.get("remote_on")))
         self.remote_cb.setToolTip("Open het adres hieronder op je telefoon (zelfde wifi). Windows vraagt de eerste\n"
                                   "keer om toestemming voor het netwerk: kies dan 'Privé netwerken'.")
@@ -307,9 +306,9 @@ class SettingsDialog(QDialog):
         self.remote_cb.toggled.connect(lambda on: self._show_remote_url())
         self._remote_token = s.get("remote_token") or ""
         self._show_remote_url()
-        self.anorm = QCheckBox("Gelijk volume tussen zenders en reclames (normaliseren)")
+        self.anorm = QCheckBox("Volume gelijkhouden tussen zenders en reclames")
         self.anorm.setChecked(bool(s.get("audio_norm")))
-        self.anight = QCheckBox("Nachtmodus: harde geluiden zachter")
+        self.anight = QCheckBox("Nachtmodus (harde geluiden dempen)")
         self.anight.setChecked(bool(s.get("audio_night")))
         self.anorm.setToolTip("Zachte zenders gaan harder en harde reclames zachter, zonder vervorming.")
         self.anight.setToolTip("Knallen en harde muziek worden zachter, zachte stemmen iets harder.")
@@ -326,15 +325,14 @@ class SettingsDialog(QDialog):
         self.sz.setRange(0, 100)
         self.sz.setSuffix(" %")
         self.sz.setValue(int(s["superzoom_strength"]))
-        self.sz.setToolTip("100% = midden exact de juiste verhouding, randen het meest gestretcht.\n"
-                           "Lager = gelijkmatiger verdeeld.  Live aanpassen met [ en ].")
-        f.addRow("Superzoom-sterkte:", self.sz)
+        self.sz.setToolTip("Bij 100% houdt het midden de juiste verhouding en worden de randen het meest uitgerekt.\nEen lagere waarde verdeelt het gelijkmatiger. Tijdens het kijken aanpassen met [ en ].")
+        f.addRow("Superzoom uitrekken:", self.sz)
         self.szc = QSpinBox()
         self.szc.setRange(0, 20)
         self.szc.setSuffix(" %")
         self.szc.setValue(int(s["superzoom_crop"]))
         self.szc.setToolTip("Snijdt boven en onder samen dit deel van het beeld weg, zodat er minder\n"
-                            "in de breedte gerekt hoeft te worden (minder fishbowl).\n"
+                            "in de breedte gerekt hoeft te worden .\n"
                             "Let op: scorebalken en nieuwstickers kunnen deels wegvallen.  Live: Alt+↑/↓.")
         f.addRow("Superzoom bijsnijden:", self.szc)
         self.rec_dir = QLineEdit(s["rec_dir"])
@@ -362,7 +360,7 @@ class SettingsDialog(QDialog):
         ph.setContentsMargins(0, 0, 0, 0)
         ph.addWidget(self.pad_b)
         ph.addWidget(self.pad_a)
-        f.addRow("Opname-marge:", pw)
+        f.addRow("Extra opnametijd:", pw)
         gw = QWidget()
         gh = QHBoxLayout(gw)
         gh.setContentsMargins(0, 0, 0, 0)
@@ -383,29 +381,28 @@ class SettingsDialog(QDialog):
         f.addRow("Groepen sorteren:", gw)
         self._gw = gw
         self.start = QComboBox()
-        self.start_opts = [("window", "Venster, zoals een gewone Windows-app (plek en grootte onthouden)"),
-                           ("last", "Zoals bij afsluiten (ook volledig scherm)"), ("fullscreen", "Volledig scherm"),
+        self.start_opts = [("window", "Laatst gebruikte venster"),
+                           ("last", "Zoals bij afsluiten"), ("fullscreen", "Volledig scherm"),
                            ("maximized", "Gemaximaliseerd"), ("centered", "Gecentreerd venster")]
         for key, label in self.start_opts:
             self.start.addItem(label, key)
         self.start.setCurrentIndex(max(0, [k for k, _ in self.start_opts].index(s.get("start_mode", "last"))))
         f.addRow("Bij opstarten:", self.start)
-        self.resume = QCheckBox("Laatste zender meteen afspelen bij opstarten")
+        self.resume = QCheckBox("Laatste zender automatisch afspelen")
         self.resume.setChecked(bool(s.get("resume_last")))
         self.resume.setToolTip("Uit: ZoomTV start stil op het beginscherm; je kiest zelf wat je kijkt.")
         f.addRow(self.resume)
-        self.tvfirst = QCheckBox("Tv eerst: meteen de laatste zender in volledig beeld")
+        self.tvfirst = QCheckBox("Starten met de laatste zender in volledig beeld")
         self.tvfirst.setChecked(bool(s.get("start_tv_first")))
-        self.tvfirst.setToolTip("ZoomTV opent direct met tv kijken, zoals een tv-kastje. De zenderlijst (muis links),\n"
-                                "de balk (muis onder) en de gids (G) zijn er gewoon; Esc = naar het overzicht.")
+        self.tvfirst.setToolTip("ZoomTV opent direct met tv-kijken. Druk op Esc voor het overzicht.")
         f.addRow(self.tvfirst)
-        self.upd_cb = QCheckBox("Dagelijks controleren of er een nieuwe versie van ZoomTV DS is")
+        self.upd_cb = QCheckBox("Dagelijks zoeken naar updates")
         self.upd_cb.setChecked(bool(s.get("update_check", True)))
         f.addRow(self.upd_cb)
         # ---- ondertitels van OpenSubtitles.com
         f = self._page("Ondertitels")
         uitleg = QLabel("Ondertitels zoeken voor films en series (tijdens het kijken: Ondertitels > "
-                        "<b>Ondertitels zoeken op OpenSubtitles…</b>).<br>Nodig, gratis: een account op "
+                        "<b>Ondertitels zoeken…</b>).<br>Nodig, gratis: een account op "
                         f"<a href='https://www.opensubtitles.com' style='color:{T.ACCENT}'>opensubtitles.com</a> "
                         "en een eigen API-sleutel "
                         "(op de site: je naam rechtsboven &gt; <i>API consumers</i> &gt; nieuwe maken).<br>"
@@ -415,13 +412,13 @@ class SettingsDialog(QDialog):
         uitleg.setOpenExternalLinks(True)
         f.addRow(uitleg)
         self.os_user = QLineEdit(s.get("os_user", ""))
-        self.os_user.setPlaceholderText("je gebruikersnaam (NIET je e-mailadres)")
+        self.os_user.setPlaceholderText("Gebruikersnaam, niet je e-mailadres")
         self.os_user.setToolTip("Je OpenSubtitles-gebruikersnaam: die staat rechtsboven op opensubtitles.com als je "
                                 "ingelogd bent. Inloggen met je e-mailadres werkt via een app niet.")
         self.os_pass = QLineEdit(s.get("os_pass", ""))
         self.os_pass.setEchoMode(QLineEdit.Password)
         self.os_key = QLineEdit(s.get("os_key", ""))
-        self.os_key.setPlaceholderText("lange code van 'API consumers'")
+        self.os_key.setPlaceholderText("API-sleutel van opensubtitles.com")
         f.addRow("Gebruikersnaam:", self.os_user)
         f.addRow("Wachtwoord:", self.os_pass)
         f.addRow("API-sleutel:", self.os_key)
@@ -445,7 +442,7 @@ class SettingsDialog(QDialog):
         mw = QWidget()
         mh = QHBoxLayout(mw)
         mh.setContentsMargins(0, 0, 0, 0)
-        add_b, del_b = QPushButton("Map toevoegen…"), QPushButton("Weghalen")
+        add_b, del_b = QPushButton("Map toevoegen…"), QPushButton("Verwijderen")
 
         def add_dir():
             d = QFileDialog.getExistingDirectory(self, "Map met films of series kiezen")
@@ -462,7 +459,7 @@ class SettingsDialog(QDialog):
         f.addRow("", mw)
         self.tmdb_key = QLineEdit(s.get("tmdb_key", ""))
         self.tmdb_key.setEchoMode(QLineEdit.Password)
-        self.tmdb_key.setPlaceholderText("optioneel - zonder sleutel: TVmaze (series) en iTunes (films)")
+        self.tmdb_key.setPlaceholderText("Optioneel")
         f.addRow("TMDB-sleutel:", self.tmdb_key)
         tmdb_help = QLabel("Zonder sleutel haalt ZoomTV posters en info van TVmaze (series, Engels) en de Nederlandse "
                            "iTunes-winkel (films). Met een TMDB-sleutel komt alles van TMDB, met de beste Nederlandse "
@@ -524,8 +521,7 @@ class SettingsDialog(QDialog):
         import remote
         if remote.open_firewall():
             QMessageBox.information(self, "Afstandsbediening",
-                                    "Kies 'Ja' in het venster van Windows. Daarna mag je telefoon ZoomTV bereiken.\n\n"
-                                    "Laad de pagina op je telefoon daarna opnieuw.")
+                                    "Kies Ja in het venster van Windows en vernieuw daarna de pagina op je telefoon.")
         else:
             QMessageBox.warning(self, "Afstandsbediening", "Dat kan alleen op Windows.")
 
@@ -547,12 +543,12 @@ class SettingsDialog(QDialog):
                                     "• Klik op 'Windows Firewall toestaan…'.\n"
                                     "• Typ het adres precies over, met http:// en de code erachter." + extra)
         else:
-            QMessageBox.warning(self, "Afstandsbediening", f"ZoomTV reageert niet op het netwerkadres:\n{err}" + extra)
+            QMessageBox.warning(self, "Afstandsbediening", f"ZoomTV is niet bereikbaar via het netwerk.\n\nDetails: {err}" + extra)
 
     def _show_remote_url(self):
         on = self.remote_cb.isChecked()
-        self.remote_url.setText(self._remote_link() + ("" if on else "   (werkt na aanzetten en Opslaan)")
-                                if on or self._remote_token else "Zet het vinkje aan om een adres te krijgen.")
+        self.remote_url.setText(self._remote_link() + ("" if on else "   (actief na inschakelen en opslaan)")
+                                if on or self._remote_token else "Schakel de afstandsbediening in om het adres te zien.")
 
     def _test_opensubs(self):
         import opensubs
@@ -567,7 +563,7 @@ class SettingsDialog(QDialog):
             c.login()
             u = getattr(c, "user_info", {}) or {}
             left = u.get("remaining_downloads", u.get("allowed_downloads"))
-            self.os_result.setText("✓ Gelukt" + (f": je kunt vandaag nog {left} ondertitel(s) downloaden." if left is not None else "."))
+            self.os_result.setText("✓ Gelukt" + (f": Je kunt vandaag nog {left} ondertitel(s) downloaden." if left is not None else "."))
         except opensubs.OsError as e:
             self.os_result.setText("⚠ " + str(e))
         finally:
@@ -644,11 +640,11 @@ class SettingsDialog(QDialog):
 
     def _acc_delete(self):
         if len(self.accounts) <= 1:
-            QMessageBox.information(self, "Account", "Je hebt minstens één account nodig.")
+            QMessageBox.information(self, "Account", "Er moet minimaal één account overblijven.")
             return
         a = self.accounts[self.acc_idx]
         if QMessageBox.question(self, "Account verwijderen",
-                                f"'{a.get('name')}' verwijderen?\nFavorieten en kijkgeschiedenis van dit account gaan verloren.") \
+                                f"Account {a.get('name')} verwijderen?\nJe favorieten en kijkgeschiedenis van dit account worden ook verwijderd.") \
                 != QMessageBox.Yes:
             return
         del self.accounts[self.acc_idx]

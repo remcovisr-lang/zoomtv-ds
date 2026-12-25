@@ -181,9 +181,7 @@ class GuideView(QAbstractScrollArea):
         if not self.rows:
             p.setPen(SUB)
             p.drawText(QRectF(0, 0, vw, vh), Qt.AlignCenter,
-                       "Geen zenders met programma-informatie.\n"
-                       "Is de TV-gids al geladen? Kijk rechtsonder in de statusbalk, of zet\n"
-                       "\"Alleen zenders met gids\" uit.")
+                       'Geen programmagegevens beschikbaar.\nSchakel "Alleen zenders met gids" uit om alle zenders te zien.')
             return
         vval = self.verticalScrollBar().value()
         first = max(0, vval // self.ROW_H)
@@ -363,7 +361,7 @@ class GuideDialog(QDialog):
     def __init__(self, main):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("TV-gids — ZoomTV")
+        self.setWindowTitle("Tv-gids – ZoomTV")
         # Normaal venster met minimaliseren/maximaliseren/sluiten op de titelbalk
         self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint |
                             Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
@@ -399,7 +397,7 @@ class GuideDialog(QDialog):
         self.search.setPlaceholderText("Zoek zender…")
         self.search.setClearButtonEnabled(True)
         self.search.setMaximumWidth(260)
-        self.scr_btn = QPushButton("Naar ander scherm ⇄")
+        self.scr_btn = QPushButton("Op ander scherm")
         self.scr_btn.setToolTip("Verplaats de gids naar je andere monitor")
         self.scr_btn.clicked.connect(self.next_screen)
         self.fs_btn = QPushButton()
@@ -430,7 +428,7 @@ class GuideDialog(QDialog):
         self.sz_lbl.setStyleSheet(f"color:{T.MUTED};")
         self.count = QLabel("")
         self.count.setStyleSheet(f"color:{T.MUTED};")
-        hint = QLabel("Klik = kijken (⟲ = terugkijken) · Rechtsklik = opnemen / herinnering · Shift+scroll = door de tijd")
+        hint = QLabel("Klik om te kijken. Rechtsklik voor opnemen en herinneringen.")
         hint.setStyleSheet(f"color:{T.MUTED};")
         # De uitleg mag de gids nooit breder maken dan het scherm: eigen regel, en hij mag afgekapt worden
         hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -532,7 +530,7 @@ class GuideDialog(QDialog):
         self._day_buttons(t1)
         self.count.setText(f"{len(rows)} zenders")
         if not epg:
-            self.count.setText("TV-gids nog niet geladen")
+            self.count.setText("Tv-gids nog niet geladen")
 
     def _day_buttons(self, t1):
         """Knoppen Vandaag / Morgen / ma 7-12 ... zolang er gids is (max. 7 dagen)."""
@@ -721,19 +719,19 @@ class GuideDialog(QDialog):
                                lambda: (m.remove_series_rule(rule), self.view.viewport().update()))
             else:
                 sm = menu.addMenu(ic("rec"), "Elke aflevering opnemen")
-                sm.addAction(f"Alleen rond {pr[0].astimezone():%H:%M} (aanbevolen: geen nachtelijke herhalingen)",
+                sm.addAction(f"Alleen rond {pr[0].astimezone():%H:%M} (aanbevolen)",
                              lambda: (m.add_series_rule(idx, pr, True), self.view.viewport().update()))
-                sm.addAction("Op elk tijdstip (ook herhalingen)",
+                sm.addAction("Op elk tijdstip, inclusief herhalingen",
                              lambda: (m.add_series_rule(idx, pr, False), self.view.viewport().update()))
         if starts[k] > time.time():
-            menu.addAction(ic("bell"), "Herinnering weghalen" if m.find_reminder(ch.url, starts[k]) else "Herinner me",
+            menu.addAction(ic("bell"), "Herinnering verwijderen" if m.find_reminder(ch.url, starts[k]) else "Herinnering instellen",
                            lambda: (m.toggle_reminder(idx, pr), self.view.viewport().update()))
-            menu.addAction(ic("clock"), "Opnemen met eigen tijden…",
+            menu.addAction(ic("clock"), "Opname op tijd instellen…",
                            lambda: (m.schedule_dialog(idx, starts[k] - 60 * int(m.s["pad_before"]),
                                                       stops[k] + 60 * int(m.s["pad_after"]), pr[2]),
                                     self.view.viewport().update()))
         menu.addSeparator()
-        menu.addAction(ic("recs"), "Opnames en planning…", m.open_recordings)
+        menu.addAction(ic("recs"), "Opnames…", m.open_recordings)
         menu.exec(gpos)
 
     def on_click(self, idx):
@@ -792,7 +790,7 @@ class LiveStrip(QWidget):
         now_btn.setToolTip("Terug naar nu en de zender die speelt")
         now_btn.clicked.connect(lambda: self.follow())
         full = QPushButton("Volledige gids")
-        full.setToolTip("De hele TV-gids openen (G)")
+        full.setToolTip("De hele tv-gids openen (G)")
         full.clicked.connect(main.open_guide)
         # lettergrootte van deze strook (onthouden; Ctrl+scroll in de strook kan ook)
         sz_dn, sz_up = QPushButton("A−"), QPushButton("A+")
@@ -858,8 +856,8 @@ class LiveStrip(QWidget):
         g = m.group.currentIndex()
         gname = m.group_label(m.group.itemText(g)) if g > 0 else "Alle zenders"
         self.title.setText(f"TV-GIDS  ·  {gname.upper()}" if rows else
-                           ("TV-GIDS  ·  nog geen programma-informatie" if epg is None else
-                            f"TV-GIDS  ·  {gname.upper()}  ·  geen programma-informatie"))
+                           ("TV-GIDS  ·  nog geen programmagegevens" if epg is None else
+                            f"TV-GIDS  ·  {gname.upper()}  ·  geen programmagegevens"))
         sig = (tuple(r[0] for r in rows), id(epg), t0)
         if sig != self._sig:
             self._sig = sig

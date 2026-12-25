@@ -133,7 +133,7 @@ class Partner(QObject):
             self.name = f"zoomtvds-{os.getpid()}"
             QLocalServer.removeServer(self.name)
             if not self.server.listen(self.name):
-                return self.main.osd("Het tweede scherm kon niet starten", 4000)
+                return self.main.osd("Het tweede scherm kon niet worden geopend", 4000)
             self.server.newConnection.connect(lambda: self._use(self.server.nextPendingConnection()))
         folder = os.path.join(config.SETTINGS_DIR, "Scherm 2")
         path, old = os.path.join(folder, "settings.json"), {}
@@ -155,7 +155,8 @@ class Partner(QObject):
         try:
             self.proc = subprocess.Popen(args, close_fds=True, env=env)
         except OSError as e:
-            return self.main.osd(f"Het tweede scherm kon niet starten: {e}", 5000)
+            self.main._log_err("tweede scherm openen", e)
+            return self.main.osd("Het tweede scherm kon niet worden geopend", 5000)
         self.log(f"scherm 2: gestart op {screen.name()} (pid {self.proc.pid})")
         self.main.osd(f"ZoomTV opent op {screen.name()}…", 3000)
         self.t.start()
@@ -204,10 +205,10 @@ class Partner(QObject):
         if d.get("stil") and not self.muted:
             self.quieted = True
             self._mute(True)
-            m.osd("Geluid nu op het andere scherm  ·  M = hier", 3000)
+            m.osd("Geluid op het andere scherm. Druk op M voor geluid hier", 3000)
         if d.get("weg") and SECOND and self.playing():
             m.stop_playback()
-            m.osd("Gestopt: dit account speelt nu op het andere scherm en mag maar 1 zender tegelijk", 6000)
+            m.osd("Gestopt: je account ondersteunt één zender tegelijk", 6000)
         if d.get("dicht") and SECOND:
             m._quit_for_real = True
             QTimer.singleShot(0, m.close)
@@ -226,7 +227,7 @@ class Partner(QObject):
         if n is None:
             n = next((i for i, c in enumerate(m.channels) if all(w in c.name.lower().split() for w in want)), None)
         if n is None:
-            return m.osd(f"{name} staat niet bij dit account", 4000)
+            return m.osd(f"{name} is niet beschikbaar in dit account", 4000)
         m.play(n)
         m.enter_player()
 
@@ -273,7 +274,7 @@ class Partner(QObject):
         if not same:
             return True
         if SECOND:
-            self.main.osd("Dit account speelt al op het andere scherm en mag maar 1 zender tegelijk. Kies je andere account (menu ZoomTV)", 6000)
+            self.main.osd("Je account wordt al gebruikt op het andere scherm.\nKies een ander account.", 6000)
             return False
         self.link.send(weg=1)                        # het grote scherm gaat voor
         time.sleep(0.3)

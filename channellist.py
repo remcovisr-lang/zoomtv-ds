@@ -252,7 +252,7 @@ class ChannelDelegate(QStyledItemDelegate):
             p.setFont(self._f(10))
             p.setPen(QColor(T.SEL_SUB) if selected else QColor(T.MUTED))
             p.drawText(QRectF(x, rr.y(), w_left, rr.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                       event_label(c.event_ts) or "geen programma-info")
+                       event_label(c.event_ts) or "Geen programmagegevens")
 
     @staticmethod
     def _hm(t):
@@ -297,7 +297,7 @@ class ChannelDelegate(QStyledItemDelegate):
         else:
             p.setFont(self._f(10))
             p.setPen(QColor(T.SEL_SUB) if selected else QColor(T.MUTED))
-            p.drawText(bot, Qt.AlignLeft | Qt.AlignVCenter, event_label(c.event_ts) or "geen programma-info")
+            p.drawText(bot, Qt.AlignLeft | Qt.AlignVCenter, event_label(c.event_ts) or "Geen programmagegevens")
 
     def paint(self, p, opt, index):
         from PySide6.QtGui import QPainterPath
@@ -632,8 +632,7 @@ class ChannelOverlay(QWidget):
 
         self.head = _OverlayHead(self)
         bl.addWidget(self.head)
-        self.hint = QLabel("Klik = kijken   ‹ › of scrollen op de kop = groep   klik op de groepnaam = alle groepen"
-                           "   L of × = sluiten")
+        self.hint = QLabel("Klik om te kijken   ·   ‹ › voor een andere groep   ·   L om te sluiten")
         self.hint.setWordWrap(True)
         bl.addWidget(self.hint)
         op = QHBoxLayout()
@@ -642,7 +641,7 @@ class ChannelOverlay(QWidget):
         self.opacity = QSlider(Qt.Horizontal)
         self.opacity.setRange(35, 100)
         self.opacity.setValue(int(round(float(main.s.get("osd_opacity", 1.0)) * 100)))
-        self.opacity.setToolTip("Hoe doorzichtig de menu's zijn: zenderlijst, balk, gids-in-beeld, rechtsklikmenu (links = meer doorzichtig)")
+        self.opacity.setToolTip("Doorzichtigheid van menu's en balken")
         self.opacity.setCursor(Qt.PointingHandCursor)
         self.opacity.valueChanged.connect(self._opacity_changed)
         self.opacity.sliderReleased.connect(self.main.save_now)

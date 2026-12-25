@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QIcon, QPixmap, QPainter, QFont
 # ------------------------------------------------------------------ kleurthema's
 # Elk thema: basiskleuren + het achtergrondverloop + de donkere tint van de balken/menu's (OSD).
 THEMES = {
-    "indigo": dict(label="Indigo (MYTVOnline 3)",
+    "indigo": dict(label="Indigo",
                    BG="#101a45", PANEL="#141f52", PANEL2="#1b2964", HOVER="#26377a", ACCENT="#f5a43a",
                    ACCENT2="#3a4dbb", TEXT="#f2f4ff", MUTED="#9aa3c9", LINE="#2b3a7c", SEL_TEXT="#1b2350",
                    SUBTLE="#c9d0f0", SEL_SUB="#55608f", NAME_SEL="#e8892b",

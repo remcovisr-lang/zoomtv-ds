@@ -86,11 +86,10 @@ class GroupManager(QDialog):
     def __init__(self, main):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("Groepen beheren — ZoomTV")
+        self.setWindowTitle("Zendergroepen beheren – ZoomTV")
         T.fit_to_screen(self, 560, 720)
         v = QVBoxLayout(self)
-        lab = QLabel("Vink de groepen aan die je wilt zien. Verborgen groepen verdwijnen uit de zenderlijst, "
-                     "'Alle zenders', de mini-gids en de TV-gids.")
+        lab = QLabel("Selecteer de groepen die je wilt zien. Andere groepen worden overal in ZoomTV verborgen.")
         lab.setWordWrap(True)
         v.addWidget(lab)
         self.q = QLineEdit()
@@ -112,7 +111,7 @@ class GroupManager(QDialog):
             self.lst.addItem(it)
         v.addWidget(self.lst, 1)
         row = QHBoxLayout()
-        for text, state in (("Zichtbare aan", Qt.Checked), ("Zichtbare uit", Qt.Unchecked)):
+        for text, state in (("Alles selecteren", Qt.Checked), ("Niets selecteren", Qt.Unchecked)):
             b = QPushButton(text)
             b.clicked.connect(lambda _=False, st=state: self._set_all(st))
             row.addWidget(b)
@@ -141,24 +140,24 @@ class GroupManager(QDialog):
 
 
 KEYS = [
-    ("Kijken", "tv", [("Klik op zender", "afspelen in de preview"), ("Nog een klik / Enter", "volledig beeld"),
+    ("Kijken", "tv", [("Klik op zender", "afspelen in het kleine beeld"), ("Nog een klik / Enter", "volledig beeld"),
                       ("F  /  dubbelklik", "volledig beeld aan / uit"), ("Esc", "terug (volledig beeld uit, naar Home)"),
-                      ("F11", "hele venster volledig scherm"), ("I", "zenderbalk met programma-info"), ("T", "stream-info (beeld, geluid, verbinding)"),
-                      ("Enter  /  E", "mini-gids in beeld"), ("G", "TV-gids"), ("L", "zenderlijst tonen / verbergen"),
+                      ("F11", "programma op volledig scherm"), ("I", "zenderbalk met programmagegevens"), ("T", "technische gegevens"),
+                      ("Enter  /  E", "mini-gids in beeld"), ("G", "tv-gids"), ("L", "zenderlijst tonen / verbergen"),
                       ("Ctrl+F", "zoeken: zenders, gids, films, series")]),
     ("Zappen", "list", [("↑ ↓  /  PgUp PgDn", "vorige / volgende zender"), ("0–9  (+ Enter)", "zendernummer intikken"),
                         ("Backspace", "vorige zender"), ("Ctrl+D", "favoriet aan / uit")]),
     ("Spoelen en films", "ff", [("← →", "10 seconden terug / vooruit"), ("Shift + ← →", "spoelen 2× 4× 8× 16× 32×"),
                                 ("Spatie", "pauze"), ("End", "terug naar live"), ("Home", "film vanaf het begin"),
                                 ("N", "volgende aflevering")]),
-    ("Superzoom en beeld", "zoom", [("Z", "volgende zoomstand"), ("Ctrl+Num 4 / 6   [ ]", "Superzoom zwakker / sterker"),
+    ("Superzoom en beeld", "zoom", [("Z", "volgende zoomstand"), ("Ctrl+Num 4 / 6   [ ]", "Superzoom minder / meer uitrekken"),
                                     ("Ctrl+Num 8 / 2", "meer / minder bijsnijden"), ("Alt + ↑ ↓", "boven-onder bijsnijden"),
                                     ("+  /  −", "in- / uitzoomen"), ("Ctrl + pijltjes", "beeld verschuiven"),
-                                    ("R", "zoom resetten")]),
-    ("Geluid", "audio", [("Scrollwiel", "volume"), ("M  /  middelste knop", "dempen"),
+                                    ("R", "standaardzoom herstellen")]),
+    ("Geluid", "audio", [("Scrollwiel", "volume"), ("M  /  middelste knop", "geluid dempen"),
                          ("A", "volgend audiospoor"), ("S", "ondertitels"),
-                         ("Ctrl+A", "ander geluidsapparaat (headset ↔ versterker)")]),
-    ("Opnemen", "rec", [("O", "opnemen wat je kijkt / stoppen"), ("P", "opnames en planning")]),
+                         ("Ctrl+A", "ander geluidsapparaat")]),
+    ("Opnemen", "rec", [("O", "opname starten / stoppen"), ("P", "opnames")]),
     ("Muis (volledig beeld)", "menu", [("Muis bewegen", "bedieningsbalk (na 3 s weer weg)"),
                                        ("Enkele klik", "balk tonen / verbergen"), ("Rechtsklik", "menu"),
                                        ("Linkerrand", "zenderlijst"), ("Bovenrand", "navigatie"),
@@ -172,7 +171,7 @@ class KeysDialog(QDialog):
     def __init__(self, main):
         super().__init__(main)
         from PySide6.QtWidgets import QGridLayout, QScrollArea
-        self.setWindowTitle("Sneltoetsen — ZoomTV")
+        self.setWindowTitle("Sneltoetsen – ZoomTV")
         T.fit_to_screen(self, 1680, 860)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(24, 18, 24, 16)
@@ -222,8 +221,7 @@ class KeysDialog(QDialog):
             grid.setColumnStretch(c, 1)
         sc.setWidget(inner)
         outer.addWidget(sc, 1)
-        foot = QLabel("De zoomstand wordt per zender onthouden.  ·  Slaaptimer: menu ☰ of rechtsklik → Kijken → "
-                      "Slaaptimer.  ·  Alles staat ook in het menu (☰ of rechtermuisknop).")
+        foot = QLabel("De zoomstand wordt per zender onthouden. Alle functies vind je ook in het menu (☰ of rechtermuisknop).")
         foot.setObjectName("Muted")
         foot.setWordWrap(True)
         outer.addWidget(foot)
@@ -274,8 +272,7 @@ class SubtitleDialog(QDialog):
         self.px = QSpinBox()
         self.px.setRange(14, 140)
         self.px.setSuffix(" px")
-        self.px.setToolTip("Lettergrootte in pixels bij een beeldhoogte van 720; op een groter scherm schaalt hij mee.\n"
-                           "Normaal = 38 px.")
+        self.px.setToolTip("De grootte schaalt mee met je scherm. Normaal is 38.")
         f.addRow("Grootte:", self.px)
 
         self.color = self._color_button("Tekstkleur kiezen")
@@ -285,7 +282,7 @@ class SubtitleDialog(QDialog):
         self.border.setRange(0, 10)
         self.border.setSingleStep(0.5)
         self.border.setDecimals(1)
-        self.border.setToolTip("Dikte van de rand om de letters (0 = geen rand)")
+        self.border.setToolTip("Dikte van de rand om de letters. Kies 0 voor geen rand.")
         self.bcolor = self._color_button("Randkleur kiezen")
         row = QHBoxLayout()
         row.addWidget(self.border)
@@ -296,7 +293,7 @@ class SubtitleDialog(QDialog):
 
         self.shadow = QSpinBox()
         self.shadow.setRange(0, 8)
-        self.shadow.setToolTip("Schaduw onder de letters (0 = geen schaduw)")
+        self.shadow.setToolTip("Schaduw onder de letters. Kies 0 voor geen schaduw.")
         f.addRow("Schaduw:", self.shadow)
 
         self.box = QCheckBox("Donker vlak achter de tekst")

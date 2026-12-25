@@ -151,7 +151,7 @@ class Reader(OsdWindow):
         if self.active():
             return self.close_reader()
         if not self.can_show():
-            return self.main.osd("Teletekst werkt over het beeld: kies eerst een zender", 3000)
+            return self.main.osd("Kies eerst een zender om teletekst te openen", 3000)
         self.set_source("zender" if self.pages.nums() else "nos")
         self.pop(0)
         self.clear_view()

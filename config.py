@@ -5,7 +5,7 @@ import sys
 
 from PySide6.QtCore import Qt, QSize
 
-DS_VERSION = "1.3.0"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
+DS_VERSION = "1.4.0"      # versie van ZoomTV DS (los van ZoomTV); de installer leest deze regel
 APP_NAME = "ZoomTV DS"   # ZoomTV DS: eigen instellingenmap (%APPDATA%\ZoomTV DS)
 APP_DIR = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 RES_DIR = getattr(sys, "_MEIPASS", APP_DIR)
@@ -51,11 +51,11 @@ ZOOM_STEP = 0.1  # per druk op +/-: ca. 7% in- of uitzoomen
 # Superzoom-standen (Z schakelt door)
 ZOOM_MODES = [
     "Normaal",
-    "Superzoom (midden normaal, randen gestretcht)",
+    "Superzoom (midden normaal, randen uitgerekt)",
     "Beeld vullen (randen afsnijden)",
     "Zoom 14:9",
     "Uitrekken (scherm vullen)",
-    "Zwarte balken weg (auto)",
+    "Zwarte balken verwijderen (automatisch)",
 ]
 
 HDR_MODES = [("auto", "Automatisch: HDR doorgeven als het beeld HDR is (aanbevolen)"),

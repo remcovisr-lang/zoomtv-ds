@@ -363,7 +363,7 @@ class ChannelBanner(OsdWindow):
         else:
             p.setFont(self.font(11))
             p.setPen(MUT)
-            p.drawText(QRectF(x0, y, r.width(), 30 * s), Qt.AlignLeft | Qt.AlignVCenter, "Geen programma-informatie")
+            p.drawText(QRectF(x0, y, r.width(), 30 * s), Qt.AlignLeft | Qt.AlignVCenter, "Geen programmagegevens")
         desc_h = 0
         n = len(self._desc_lines(r.right() - pad - x0 - lab_w)) if cur else 0
         if n:
@@ -482,7 +482,7 @@ class VolumeOsd(OsdWindow):
 class StreamInfoOsd(OsdWindow):
     """Technische informatie over wat er speelt (toets T): beeld, decoder, geluid, verbinding.
     Handig om providers te vergelijken en te zien waarom een zender hapert."""
-    LAYOUT_KEY, LAYOUT_LABEL = "streaminfo", "Stream-info"
+    LAYOUT_KEY, LAYOUT_LABEL = "streaminfo", "Technische gegevens"
 
     def __init__(self, main):
         super().__init__(main)
@@ -573,7 +573,7 @@ class StreamInfoOsd(OsdWindow):
         x, y = r.x() + 18 * s, r.y() + 12 * s
         p.setFont(self.font(10, True))
         p.setPen(ACC)
-        p.drawText(QRectF(x, y, r.width(), 26 * s), Qt.AlignLeft | Qt.AlignVCenter, "STREAM-INFO   (T = sluiten)")
+        p.drawText(QRectF(x, y, r.width(), 26 * s), Qt.AlignLeft | Qt.AlignVCenter, "TECHNISCHE GEGEVENS")
         y += 32 * s
         for k, v in self.rows:
             p.setFont(self.font(10, True))
@@ -600,7 +600,7 @@ class StatusOsd(OsdWindow):
         if m._opt("pause") and not sp:
             out.append(("⏸  PAUZE", ACC, False))
         if m._opt("mute") and not sp:
-            out.append(("🔇  GEDEMPT", RED, False))
+            out.append(("GELUID UIT", RED, False))
         if not out and getattr(m, "osd_edit", False):      # voorbeeld tijdens indeling aanpassen
             out = [("● REC", RED, True), ("⏸  PAUZE", ACC, False)]
         return out
@@ -720,7 +720,7 @@ class MiniGuide(OsdWindow):
     def set_group(self, g):
         lst = self._group_channels(g)
         if not lst:
-            self.main.osd("Deze groep is leeg", 1200)
+            self.main.osd("Deze groep bevat geen zenders", 1200)
             return
         self.group_idx, self.idx = g, lst
         m = self.main
@@ -888,11 +888,11 @@ class MiniGuide(OsdWindow):
                 p.setPen(MUT)
                 from iptv_core import event_label
                 p.drawText(QRectF(x, rr.y(), w_left, rr.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                           event_label(getattr(c, "event_ts", 0)) or "geen programma-info")
+                           event_label(getattr(c, "event_ts", 0)) or "Geen programmagegevens")
         p.setFont(self.font(9))
         p.setPen(MUT)
         p.drawText(QRectF(20 * s, r.bottom() - 34 * s, r.width() - 40 * s, 26 * s), Qt.AlignLeft | Qt.AlignVCenter,
-                   "Klik = kijken   ‹ › of scrollen op de kop = groep   klik op de groepnaam = alle groepen   Esc, rechtsklik of × = sluiten")
+                   "Klik om te kijken   ·   ‹ › voor een andere groep   ·   Esc om te sluiten")
 
 
 class BlankScreen(OsdWindow):
@@ -1078,15 +1078,15 @@ class LoadingCard(OsdWindow):
         elif self.state == "retry":
             status, col = f"Opnieuw verbinden…  (poging {self.attempt})", ACC
         else:
-            status, col = "Deze zender geeft nu geen beeld", QColor("#ff8a7a")
+            status, col = "Deze zender is nu niet beschikbaar", QColor("#ff8a7a")
         p.setPen(col)
         p.setFont(self.font(11.5, self.state == "error"))
         p.drawText(QRectF(x, r.y() + 56 * s, w, 26 * s), Qt.AlignLeft | Qt.AlignVCenter, status)
         hint = self.sub
         if self.state == "error":
-            hint = "Enter = opnieuw   ·   ↑ ↓ = andere zender   ·   Backspace = vorige"
+            hint = "Enter: opnieuw proberen   ·   ↑ ↓: andere zender   ·   Backspace: vorige zender"
         elif self.state == "retry":
-            hint = "ZoomTV blijft het proberen. Kies gerust een andere zender."
+            hint = "ZoomTV blijft verbinding zoeken. Je kunt ook een andere zender kiezen."
         if hint:
             p.setPen(MUT)
             p.setFont(self.font(9.5))

@@ -69,7 +69,7 @@ class ZapLabel(QLabel):
         super().__init__()
         self.main = main
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Scroll = zappen · klik = zenderlijst")
+        self.setToolTip("Scroll om te zappen, klik voor de zenderlijst")
 
     def wheelEvent(self, e):
         if self.main.vod is None:
@@ -85,9 +85,9 @@ class ZapLabel(QLabel):
 BAR_ITEMS = [("prev", "Vorige zender"), ("next", "Volgende zender"), ("rew", "Terugspoelen"),
              ("back", "10 s terug"), ("play", "Pauze / afspelen"), ("fwd", "10 s vooruit"), ("ff", "Vooruitspoelen"),
              ("live", "LIVE"), ("nextep", "Volgende aflevering"), ("restart", "Vanaf begin"),
-             ("list", "Zenders"), ("guide", "Gids"), ("guide2", "Gids op scherm 2"),
-             ("audio", "Audio"), ("subs", "Ondertitels"), ("zoom", "Zoom"), ("rec", "Opnemen"), ("sleep", "Slaaptimer"),
-             ("mute", "Dempen"), ("vol", "Volumeschuif"), ("stop", "Stoppen (films)"), ("set", "Instellingen"),
+             ("list", "Zenders"), ("guide", "Gids"), ("guide2", "Gids op ander scherm"),
+             ("audio", "Geluid"), ("subs", "Ondertitels"), ("zoom", "Zoom"), ("rec", "Opnemen"), ("sleep", "Slaaptimer"),
+             ("mute", "Geluid dempen"), ("vol", "Volumeschuif"), ("stop", "Stoppen (films)"), ("set", "Instellingen"),
              ("home", "Home"), ("fs", "Volledig beeld uit"), ("quit", "Afsluiten")]
 # standaard verborgen (staan al in de navigatie bovenin); via 'Knoppen in de balk…' weer aan te zetten
 BAR_HIDDEN_DEFAULT = ("home", "set", "quit")
@@ -228,28 +228,28 @@ class ControlBar(OsdWindow):
         B = self._btn
         self.b_prev = B("", "Vorige zender (↑ / PgUp)", lambda: m.zap(-1), icon="prev")
         self.b_next = B("", "Volgende zender (↓ / PgDn)", lambda: m.zap(1), icon="next")
-        self.b_rew = B("", "Terugspoelen (Shift+←) · vaker klikken = sneller: 2× 4× 8× 16× 32×", lambda: m.trick(-1), icon="rew")
+        self.b_rew = B("", "Terugspoelen (Shift+←)", lambda: m.trick(-1), icon="rew")
         self.b_back = B("10", "10 seconden terug (←)", lambda: m.seek(-10), icon="back")
         self.b_play = B("", "Pauze / afspelen (spatie)", m.toggle_pause, icon="pause")
         self.b_fwd = B("10", "10 seconden vooruit (→)", lambda: m.seek(10), icon="fwd")
-        self.b_ff = B("", "Vooruitspoelen (Shift+→) · vaker klikken = sneller: 2× 4× 8× 16× 32×", lambda: m.trick(1), icon="ff")
-        self.b_live = B("LIVE", "Rood = je kijkt live · Grijs = je kijkt terug: klik om naar live te gaan (End)", m.go_live, icon="live")
+        self.b_ff = B("", "Vooruitspoelen (Shift+→)", lambda: m.trick(1), icon="ff")
+        self.b_live = B("LIVE", "Terug naar live (End)", m.go_live, icon="live")
         self.b_nextep = B("Volgende", "Volgende aflevering (N)", m.next_episode, wide=True, icon="nextep")
         self.b_list = B("Zenders", "Zenderlijst in beeld (Enter)", m.mini.toggle, wide=True, icon="list")
-        self.b_guide = B("Gids", "TV-gids (G)", m.open_guide, wide=True, icon="guide")
-        self.b_guide2 = B("Gids op scherm 2", "TV-gids volledig scherm op je andere monitor", m.guide_to_other_screen, wide=True, icon="guide2")
-        self.b_audio = B("Audio", "Audiospoor en geluid", lambda: self._popup(self.b_audio, m.audio_menu(self)), wide=True, icon="audio")
+        self.b_guide = B("Gids", "Tv-gids (G)", m.open_guide, wide=True, icon="guide")
+        self.b_guide2 = B("Gids op ander scherm", "Tv-gids op je andere scherm", m.guide_to_other_screen, wide=True, icon="guide2")
+        self.b_audio = B("Geluid", "Geluidsinstellingen", lambda: self._popup(self.b_audio, m.audio_menu(self)), wide=True, icon="audio")
         self.b_subs = B("Ondertitels", "Ondertitels kiezen", lambda: self._popup(self.b_subs, m.subs_menu(self)), wide=True, icon="subs")
         self.b_zoom = B("Zoom", "Zoomstand en Superzoom instellen", lambda: self._popup(self.b_zoom, self._zoom_menu()), wide=True, icon="zoom")
-        self.b_rec = B("Opnemen", "Opnemen wat je kijkt / stoppen (O)", m.record_now, wide=True, icon="rec")
-        self.b_restart = B("Vanaf begin", "Huidig programma vanaf het begin kijken", m.restart_current, wide=True, icon="restart")
-        self.b_sleep = B("", "Slaaptimer: stoppen over 15 min … 2 uur, of na dit programma",
+        self.b_rec = B("Opnemen", "Opname starten of stoppen (O)", m.record_now, wide=True, icon="rec")
+        self.b_restart = B("Vanaf begin", "Programma vanaf begin bekijken", m.restart_current, wide=True, icon="restart")
+        self.b_sleep = B("", "Slaaptimer",
                          lambda: self._popup(self.b_sleep, m.sleep_menu(self)), icon="moon")
-        self.b_mute = B("", "Dempen (M / middelste muisknop)", m.toggle_mute, icon="vol")
+        self.b_mute = B("", "Geluid dempen (M)", m.toggle_mute, icon="vol")
         self.vol = QSlider(Qt.Horizontal)
         self.vol.setRange(0, 130)
         self.vol.setFixedWidth(150)
-        self.vol.setToolTip("Volume (of scrollwiel op het beeld)")
+        self.vol.setToolTip("Volume")
         self.vol.setCursor(Qt.PointingHandCursor)
         self.vol.valueChanged.connect(self._vol_changed)
         self.b_stop = B("Stoppen", "Stoppen en terug naar het overzicht", m.stop_vod, wide=True, icon="stop")
@@ -563,7 +563,7 @@ class ControlBar(OsdWindow):
             self._live_span = None
             self.seek.setVisible(False)
             self.time.setText("")
-            self.now.setText("Geen programma-informatie")
+            self.now.setText("Geen programmagegevens")
             self.pos_lbl.setText("")
             self.dur_lbl.setText("")
         if not self.dragging:
@@ -658,7 +658,7 @@ class ControlBar(OsdWindow):
         menu.addSeparator()
         menu.addAction("Inzoomen (+)", lambda: m.manual_zoom(0.1))
         menu.addAction("Uitzoomen (−)", lambda: m.manual_zoom(-0.1))
-        menu.addAction("Zoom resetten (R)", m.reset_manual)
+        menu.addAction("Standaardzoom herstellen (R)", m.reset_manual)
         return menu
 
 
@@ -687,9 +687,9 @@ class TopNav(OsdWindow):
         self.b_guide = None
         acts = {"guide": main.open_guide, "search": lambda: main.open_search(), "settings": main.open_settings}
         # zelfde onderdelen, pictogrammen en volgorde als de zijbalk
-        for key, icon, label in (("home", "home", "Home"), ("live", "tv", "Live TV"), ("movies", "film", "Films"),
+        for key, icon, label in (("home", "home", "Home"), ("live", "tv", "Live tv"), ("movies", "film", "Films"),
                                  ("series", "series", "Series"), ("media", "folder", "Mijn media"), ("recs", "rec", "Opnames"),
-                                 (None, "guide", "TV-gids"), (None, "search", "Zoeken"),
+                                 (None, "guide", "Tv-gids"), (None, "search", "Zoeken"),
                                  (None, "settings", "Instellingen")):
             b = QPushButton(f" {label}")
             b.setIcon(T.ui_qicon(icon, 20, T.MUTED))

@@ -282,7 +282,7 @@ class VodPage(QWidget):
         self.count.setObjectName("Muted")
         self.wipe = QPushButton()
         self.wipe.setIcon(T.micon("trash", 16))
-        self.wipe.setToolTip("Verder kijken wissen: kies welke titels eruit mogen (of klik op het kruisje van een poster)")
+        self.wipe.setToolTip("Verder kijken opruimen")
         self.wipe.setStyleSheet("QPushButton { padding:6px 10px; }")
         self.wipe.clicked.connect(lambda: __import__("home").resume_clear_dialog(self.main, self.kind))
         self.wipe.hide()
@@ -427,8 +427,7 @@ class VodPage(QWidget):
     REFRESH_H = 12
 
     GROUP_CATS = True                     # categorieën in blokken (Nieuw, Nederlands, Genres, Collecties)
-    NO_SOURCE = ("Films en series zijn beschikbaar met een Xtream Codes-account.\n"
-                 "Stel die in via ☰ → Account en playlist → Xtream Codes-account (Ctrl+K).")
+    NO_SOURCE = ("Voor films en series is een Xtream Codes-account nodig.\nVoeg een account toe via Instellingen > Account.")
 
     @property
     def xt(self):
@@ -472,7 +471,7 @@ class VodPage(QWidget):
             return
         self.loading = True
         if not self.loaded and not quiet:
-            self.msg.setText("Bezig met laden…")
+            self.msg.setText("Laden…")
         first = not self.loaded
 
         def work():
@@ -502,8 +501,9 @@ class VodPage(QWidget):
         else:
             self.loading = False
             if err:
+                self.main._log_err("films en series laden", err)
                 if not self.loaded:                   # met een lijst uit de opslag: gewoon die houden
-                    self.msg.setText(f"Laden mislukt: {err}")
+                    self.msg.setText("Films en series konden niet worden geladen.")
                 return
             self.loaded_at = time.time()
             if self.loaded and [i.id for i in items] == [i.id for i in self.items] and cats == self.cats:
@@ -642,7 +642,7 @@ class VodPage(QWidget):
             self.grid.addItem(li)
         self.grid.setUpdatesEnabled(True)
         self.count.setText(f"{len(items)} {'films' if self.kind == 'movie' else 'series'}")
-        self.msg.setText("" if items else ("Niets gevonden." if self.loaded else self.msg.text()))
+        self.msg.setText("" if items else ("Geen resultaten" if self.loaded else self.msg.text()))
         self.poster_timer.start()
 
     def load_visible_posters(self):
@@ -687,9 +687,9 @@ class VodPage(QWidget):
         T.menu_header(menu, item.name, "title")
         menu.addAction(T.micon("play"), "Afspelen / verder kijken", lambda: (self.grid.setCurrentItem(li), self.play_selected()))
         if urls:
-            menu.addAction(T.micon("trash"), "Weghalen uit Verder kijken", lambda: self.main.remove_resume(urls))
+            menu.addAction(T.micon("trash"), "Verwijderen uit Verder kijken", lambda: self.main.remove_resume(urls))
         menu.addSeparator()
-        menu.addAction(T.micon("trash"), "Verder kijken wissen…",
+        menu.addAction(T.micon("trash"), "Verder kijken opruimen…",
                        lambda: __import__("home").resume_clear_dialog(self.main, self.kind))
         menu.exec(self.grid.viewport().mapToGlobal(pt))
 
@@ -739,7 +739,7 @@ class VodPage(QWidget):
         if item is not self.sel_item:
             return
         if err or not info:
-            self.d_plot.setText(item.plot or f"Geen extra informatie ({err})" if err else "")
+            self.d_plot.setText(item.plot or "Geen extra informatie beschikbaar" if err else "")
             return
         self.sel_info = info
         play_now = self._play_when_ready is not None and self._play_when_ready == item.id

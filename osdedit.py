@@ -39,8 +39,8 @@ class LayoutEditor(OsdWindow):
         h = QHBoxLayout()
         h.setSpacing(8)
         vb.addLayout(h)
-        for txt, fn in (("Knoppen in de balk…", self._buttons), ("Alles standaard", self._reset),
-                        ("✓  Klaar", self.finish)):
+        for txt, fn in (("Knoppen in de bedieningsbalk…", self._buttons), ("Alles standaard", self._reset),
+                        ("Gereed", self.finish)):
             b = QPushButton(txt)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(fn)
@@ -261,8 +261,7 @@ class BarButtonsDialog(QDialog):
         self.setMinimumSize(420, 360)
         T.fit_to_screen(self, 460, 640)
         v = QVBoxLayout(self)
-        v.addWidget(QLabel("Vinkje = knop tonen. Sleep een regel omhoog of omlaag voor een andere volgorde.\n"
-                           "\"⟷ Rek\" duwt alles wat erna komt naar rechts; \"— ruimte —\" is een klein gat."))
+        v.addWidget(QLabel("Selecteer de knoppen die je wilt tonen en sleep ze in de gewenste volgorde."))
         self.list = QListWidget()
         self.list.setDragDropMode(QAbstractItemView.InternalMove)
         self.list.setDefaultDropAction(Qt.MoveAction)
@@ -291,7 +290,7 @@ class BarButtonsDialog(QDialog):
         self.list.clear()
         for k in order:
             if k in SPACERS:
-                label = "⟷  Rek (duwt de rest naar rechts)" if k == "stretch" else "—  ruimte  —"
+                label = "Flexibele ruimte" if k == "stretch" else "Vaste ruimte"
             else:
                 label = names.get(k, k)
             it = QListWidgetItem(label)

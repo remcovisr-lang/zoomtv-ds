@@ -545,7 +545,7 @@ class MainWindow(QMainWindow):
         t2 = QLabel("ZENDERS")
         t2.setObjectName("ColTitle")
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Zoek zender…   (Ctrl+F = overal zoeken)")
+        self.search.setPlaceholderText("Zoek zender…")
         self.search.addAction(icons.icon("search", T.MUTED, 18), QLineEdit.LeadingPosition)
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self.refresh_list)
@@ -698,7 +698,7 @@ class MainWindow(QMainWindow):
         """Venster: kolommen in volgorde slepen, groepenkolom aan/uit, wat er onder het beeld staat."""
         from PySide6.QtWidgets import QAbstractItemView, QRadioButton, QButtonGroup
         d = QDialog(self)
-        d.setWindowTitle("Indeling Live TV")
+        d.setWindowTitle("Indeling Live tv")
         T.fit_to_screen(d, 520, 520)
         v = QVBoxLayout(d)
         lab = QLabel("Sleep de onderdelen in de volgorde van links naar rechts. Alles wordt meteen toegepast.")
@@ -721,7 +721,7 @@ class MainWindow(QMainWindow):
         t.setObjectName("ColTitle")
         v.addWidget(t)
         grp = QButtonGroup(d)
-        opts = (("gids", "TV-gids van de gekozen groep"), ("info", "Programma-informatie van de zender"),
+        opts = (("gids", "Tv-gids van de gekozen groep"), ("info", "Programmagegevens van de zender"),
                 ("geen", "Niets (beeld zo groot mogelijk)"))
         for key, txt in opts:
             rb = QRadioButton(txt)
@@ -779,9 +779,9 @@ class MainWindow(QMainWindow):
         logo.setAlignment(Qt.AlignCenter)
         v.addWidget(logo, 0, Qt.AlignLeft)
         self.nav = {}
-        items = [("home", "home", "Home"), ("live", "tv", "Live TV"), ("movies", "film", "Films"),
+        items = [("home", "home", "Home"), ("live", "tv", "Live tv"), ("movies", "film", "Films"),
                  ("series", "series", "Series"), ("media", "folder", "Mijn media"), ("recs", "rec", "Opnames"),
-                 (None, "guide", "TV-gids"),
+                 (None, "guide", "Tv-gids"),
                  (None, "search", "Zoeken"), (None, "settings", "Instellingen")]
         actions = {"guide": self.open_guide, "search": lambda: self.open_search(), "settings": self.open_settings}
         for key, icon, label in items:
@@ -924,7 +924,7 @@ class MainWindow(QMainWindow):
         head.addWidget(self.info_chan, 1)
         head.addWidget(self.tech, 0, Qt.AlignRight | Qt.AlignTop)
         v.addLayout(head)
-        self.info = QLabel("Kies een zender in de lijst.\nNog een klik, Enter of dubbelklik op het beeld = volledig beeld.")
+        self.info = QLabel("Kies een zender om te beginnen.\nDubbelklik voor volledig beeld.")
         self.info.setObjectName("InfoNow")
         self.info.setWordWrap(True)
         v.addWidget(self.info)
@@ -969,7 +969,7 @@ class MainWindow(QMainWindow):
             self.hide_osds()
         for k, b in self.nav.items():
             b.setChecked(k == key)
-        self.page_title.setText({"home": "Home", "live": "Live TV", "movies": "Films", "series": "Series",
+        self.page_title.setText({"home": "Home", "live": "Live tv", "movies": "Films", "series": "Series",
                                  "media": "Mijn media", "recs": "Opnames"}.get(key, ""))
         if key == "live":
             self.list.setFocus()
@@ -981,28 +981,28 @@ class MainWindow(QMainWindow):
     def _build_menu(self):
         mb = self.menuBar()
         m = self.menu_file = mb.addMenu("&Bestand")
-        self._act(m, "Playlist openen (URL)…", self.open_url, "Ctrl+O")
-        self._act(m, "Playlist openen (bestand)…", self.open_file, "Ctrl+Shift+O")
-        self._act(m, "Videobestand afspelen…", self.open_media_file)
-        self._act(m, "Xtream Codes-account…", self.open_settings, "Ctrl+K")
-        self._act(m, "Zenders en TV-gids verversen", self.reload_all, "F5")
+        self._act(m, "Playlist openen via internetadres…", self.open_url, "Ctrl+O")
+        self._act(m, "Playlist openen vanaf deze pc…", self.open_file, "Ctrl+Shift+O")
+        self._act(m, "Videobestand openen…", self.open_media_file)
+        self._act(m, "Accountgegevens…", self.open_settings, "Ctrl+K")
+        self._act(m, "Zenders en tv-gids vernieuwen", self.reload_all, "F5")
         m.addSeparator()
         self._act(m, "Instellingen…", self.open_settings, "Ctrl+,")
         m.addSeparator()
         self._act(m, "Back-up maken…", self.do_backup)
-        self._act(m, "Back-up terugzetten…", self.do_restore)
+        self._act(m, "Back-up herstellen…", self.do_restore)
         m.addSeparator()
         self._act(m, "Afsluiten", self.close, "Alt+F4")
         b = self.menu_view = mb.addMenu("&Beeld")
         T.menu_header(b, "Kijken")
-        self._act(b, "TV-gids  (G)", self.open_guide)
-        self._act(b, "Zoeken: zenders, TV-gids, films en series…", self.open_search, "Ctrl+F")
-        self._act(b, "Groepen beheren…", self.manage_groups)
-        self._act(b, "Volledig beeld (kijkmodus)  (F / dubbelklik)", self.toggle_fullscreen)
-        self._act(b, "Venster volledig scherm  (F11)", self.toggle_window_fs)
+        self._act(b, "Tv-gids  (G)", self.open_guide)
+        self._act(b, "Zoeken…", self.open_search, "Ctrl+F")
+        self._act(b, "Zendergroepen beheren…", self.manage_groups)
+        self._act(b, "Volledig beeld  (F)", self.toggle_fullscreen)
+        self._act(b, "Programma op volledig scherm  (F11)", self.toggle_window_fs)
         T.menu_header(b, "Uiterlijk")
-        self._act(b, "Indeling aanpassen (slepen)…", self.edit_layout)
-        self._act(b, "Knoppen in de balk…", self.edit_bar_buttons)
+        self._act(b, "Indeling van volledig beeld…", self.edit_layout)
+        self._act(b, "Knoppen in de bedieningsbalk…", self.edit_bar_buttons)
         lg = self._act(b, "Zenderlogo's tonen", lambda: None)
         lg.setCheckable(True)
         lg.setChecked(self.s["show_logos"])
@@ -1013,12 +1013,12 @@ class MainWindow(QMainWindow):
             self._act(b, f"   {name}", lambda i=i: self.set_zoom(i, remember=True))
         self._act(b, "Inzoomen  (+)", lambda: self.manual_zoom(ZOOM_STEP))
         self._act(b, "Uitzoomen  (−)", lambda: self.manual_zoom(-ZOOM_STEP))
-        self._act(b, "Zoom resetten  (R)", self.reset_manual)
+        self._act(b, "Standaardzoom herstellen  (R)", self.reset_manual)
         r = self.menu_rec = mb.addMenu("&Opnemen")
-        self._act(r, "● Opnemen wat je kijkt / stoppen  (O)", self.record_now)
-        self._act(r, "Huidig programma opnemen (tot het einde)", self.record_current_programme)
-        self._act(r, "Opnames plannen (gids, 7 dagen vooruit)…", self.open_planner)
-        self._act(r, "Opname met eigen tijden…", self.schedule_dialog)
+        self._act(r, "Opname starten / stoppen  (O)", self.record_now)
+        self._act(r, "Huidig programma opnemen", self.record_current_programme)
+        self._act(r, "Opnames plannen…", self.open_planner)
+        self._act(r, "Opname op tijd instellen…", self.schedule_dialog)
         r.addSeparator()
         self._act(r, "Opnames en planning…  (P)", self.open_recordings)
         a = self.menu_audio = mb.addMenu("&Geluid")
@@ -1029,7 +1029,7 @@ class MainWindow(QMainWindow):
         mb.hide()
         self._act(h, "Sneltoetsen", self.show_keys, "F1")
         h.addSeparator()
-        self._act(h, "Diagnose kopiëren", self.copy_diagnosis)
+        self._act(h, "Diagnosegegevens kopiëren", self.copy_diagnosis)
         self._act(h, "Foutenlogboek openen", self.open_error_log)
         self._act(h, f"Over ZoomTV {APP_VERSION}", self.show_about)
 
@@ -1430,7 +1430,7 @@ class MainWindow(QMainWindow):
         if st is None or not st[0]:
             if want:
                 self._log_note(f"HDR-beeld op {dev}: Windows-HDR {st} ({winhdr.LAST})")
-                self.osd("HDR-beeld, maar Windows meldt dat dit scherm geen HDR kan aanzetten", 3500)
+                self.osd("Dit scherm ondersteunt geen HDR", 3500)
             return
         self._hdr_initial.setdefault(dev, st[1])
         if st[1] == want:
@@ -1439,11 +1439,11 @@ class MainWindow(QMainWindow):
         self._log_note(f"{'HDR' if want else 'SDR'}-beeld op {dev}: Windows-HDR {'aan' if want else 'uit'} "
                        f"{'gezet' if ok else 'mislukt'} ({winhdr.LAST})")
         if ok:
-            self.osd("HDR aangezet in Windows" if want else "HDR uitgezet in Windows", 2500)
+            self.osd("HDR ingeschakeld" if want else "HDR uitgeschakeld", 2500)
             self._whdr_at = time.time()
             QTimer.singleShot(2500, lambda: self._after_win_hdr(want))
         else:
-            self.osd("HDR omschakelen in Windows lukte niet (zie foutenlogboek)", 3500)
+            self.osd("HDR kon niet worden omgeschakeld", 3500)
 
     def win_hdr_restore(self, only=None):
         """Windows-HDR terug zoals het stond voordat ZoomTV eraan kwam (alle schermen, of alleen `only`)."""
@@ -1682,7 +1682,7 @@ class MainWindow(QMainWindow):
             if now - st["t"] > 10 and not st.get("noted"):
                 st["noted"] = True
                 self._log_note("flip-modus: mpv antwoordt al 10 s niet op het omschakelen")
-                self.osd("Omschakelen naar HDR duurt te lang. Start ZoomTV opnieuw als het beeld stil blijft staan.", 6000)
+                self.osd("Omschakelen naar HDR duurt langer dan normaal.\nBlijft het beeld stilstaan, start ZoomTV dan opnieuw.", 6000)
             QTimer.singleShot(150, self._flip_wait)
             return
         if now - st["done"] < 1.2:                      # mpv bouwt na zijn antwoord nog aan de beeldketen
@@ -1824,7 +1824,7 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(n == cur)
         menu.addSeparator()
-        menu.addAction("Wisselen tussen je laatste twee apparaten\tCtrl+A", self.next_audio_device)
+        menu.addAction("Wisselen naar vorig apparaat\tCtrl+A", self.next_audio_device)
         return menu
 
     def _check_passthrough(self):
@@ -1852,8 +1852,7 @@ class MainWindow(QMainWindow):
         self._apply_af()
         self._log_note(f"onbewerkt doorsturen ({mode}) werkt niet op '{self.audio_dev_name(dev)}' "
                        f"({codec} kwam als {aop.get('format')} {aop.get('hr-channels')} binnen): op 'gewoon' gezet")
-        self.osd(f"'{self.audio_dev_name(dev)}' neemt Dolby/DTS niet onbewerkt aan.\n"
-                 "Daar staat het geluid nu op 'gewoon' (rechtsklik → Audio → Geluid naar…).", 7000)
+        self.osd("Dit apparaat ondersteunt dit geluid niet rechtstreeks. Het geluid wordt omgezet.", 7000)
 
     def hdr_info(self):
         """Korte uitleg wat er met HDR gebeurt, voor het infopaneel en de diagnose."""
@@ -1912,7 +1911,8 @@ class MainWindow(QMainWindow):
         try:
             self.player["af"] = self.audio_filters()
         except Exception as e:
-            self.osd(f"Geluidsfilter niet gelukt: {e}", 3000)
+            self._log_err("geluidsinstelling", e)
+            self.osd("Deze geluidsinstelling kon niet worden toegepast", 3000)
 
     def _af_for_stream(self):
         """Geluidsfilters (o.a. links/rechts-keuze) voor de stream die nu gaat starten - zonder melding."""
@@ -1931,7 +1931,8 @@ class MainWindow(QMainWindow):
         try:
             self.player["af"] = self.audio_filters()
         except Exception as e:
-            self.osd(f"Geluidsfilter niet gelukt: {e}", 3000)
+            self._log_err("geluidsinstelling", e)
+            self.osd("Deze geluidsinstelling kon niet worden toegepast", 3000)
             return
         self.osd(f"{label}: {'aan' if self.s[key] else 'uit'}", 2000)
 
@@ -2097,7 +2098,7 @@ class MainWindow(QMainWindow):
             return "Nog geen opgeslagen zenderlijst (wordt bij de volgende keer laden aangemaakt)"
         age = lambda t: f"{int((time.time() - t) / 60)} min" if time.time() - t < 7200 else f"{int((time.time() - t) / 3600)} uur"
         return (f"Zenderlijst van {age(t1)} geleden" + (f", gids van {age(t2)} geleden" if t2 else "")
-                + " — ZoomTV toont die meteen en ververst op de achtergrond")
+                + ". Wordt op de achtergrond vernieuwd")
 
     def load_playlist(self):
         if not self.has_source():
@@ -2146,10 +2147,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("")
             if self.channels and getattr(self, "_shown_from_cache", False):
                 # we hebben de opgeslagen lijst al: niet storen met een venster, alleen melden
-                self.statusBar().showMessage(f"Verversen van de zenderlijst mislukt ({err}); opgeslagen lijst in gebruik",
+                self._log_err("zenderlijst vernieuwen", err)
+                self.statusBar().showMessage("Zenderlijst kon niet worden vernieuwd. De opgeslagen lijst wordt gebruikt.",
                                              15000)
                 return
-            QMessageBox.warning(self, APP_NAME, f"Playlist kon niet geladen worden:\n{err}")
+            QMessageBox.warning(self, APP_NAME, f"De zenderlijst kon niet worden geladen.\nControleer je accountgegevens en internetverbinding.\n\nDetails: {err}")
             return
         core.tidy_names(chans, bool(self.s.get("clean_names", True)))
         sig = self._chan_sig(chans)
@@ -2256,7 +2258,7 @@ class MainWindow(QMainWindow):
 
     def on_epg(self, epg, err):
         if err:
-            self.statusBar().showMessage(f"TV-gids niet geladen: {err}", 8000)
+            self.statusBar().showMessage("De tv-gids kon niet worden geladen", 8000)
             self._log_note(f"TV-gids laden mislukt: {err}")
             return
         if getattr(epg, "partial_error", ""):
@@ -2269,7 +2271,7 @@ class MainWindow(QMainWindow):
         self.epg = epg
         self._epg_at = time.time()
         self._cache_save("epg", epg)
-        self.statusBar().showMessage(f"TV-gids geladen ({len(epg)} programma's)", 5000)
+        self.statusBar().showMessage(f"Tv-gids geladen ({len(epg)} programma's)", 5000)
         QTimer.singleShot(1500, self.apply_series_rules)
         self.list.viewport().update()
         if getattr(self, "strip", None) is not None:
@@ -2306,7 +2308,7 @@ class MainWindow(QMainWindow):
         save_settings(self.s)
         self.refresh_groups()
         if first_url:
-            self.osd(f"Toegevoegd aan lijst '{name}'")
+            self.osd(f"Toegevoegd aan {name}")
         return lst
 
     def toggle_in_list(self, name, url):
@@ -2315,10 +2317,10 @@ class MainWindow(QMainWindow):
             return
         if url in lst["urls"]:
             lst["urls"].remove(url)
-            self.osd(f"Verwijderd uit lijst '{name}'")
+            self.osd(f"Verwijderd uit {name}")
         else:
             lst["urls"].append(url)
-            self.osd(f"Toegevoegd aan lijst '{name}'")
+            self.osd(f"Toegevoegd aan {name}")
         save_settings(self.s)
         self.refresh_groups()
         self.refresh_list()
@@ -2493,7 +2495,7 @@ class MainWindow(QMainWindow):
             m.addAction("Onderaan zetten", lambda: self.move_fav(c.url, 10 ** 6))
         self.list_submenu(m, c.url)
         if self.want_play and self.current is not None and self.current != i and self.vod is None:
-            m.addAction(ic("zoom"), "Openen in tweede beeld", lambda: self.open_pip(i))
+            m.addAction(ic("zoom"), "Openen in beeld-in-beeld", lambda: self.open_pip(i))
         gsel = self.group.currentText()
         if gsel.startswith(self.LIST_KEY) and c.url in (self.find_list(gsel[1:]) or {}).get("urls", []):
             ln = gsel[1:]
@@ -2504,14 +2506,14 @@ class MainWindow(QMainWindow):
             m.addAction("Onderaan zetten", lambda: self.move_in_list(ln, c.url, 10 ** 6))
             m.addAction(f"Verwijderen uit '{ln}'", lambda: self.toggle_in_list(ln, c.url))
         if self.can_catchup(c, cur):
-            m.addAction(ic("restart"), "Huidig programma vanaf het begin", lambda: self.catchup_play(i, cur))
+            m.addAction(ic("restart"), "Programma vanaf begin bekijken", lambda: self.catchup_play(i, cur))
         m.addAction(ic("search"), "Zoeken…", lambda: self.open_search())
         if self.epg is not None:
-            m.addAction(ic("guide"), "Gids koppelen…", lambda: self.link_epg(i))
+            m.addAction(ic("guide"), "Tv-gids koppelen…", lambda: self.link_epg(i))
         if c.group:
             T.menu_header(m, "Groep")
-            m.addAction(f"Groep '{self.group_label(c.group)}' verbergen", lambda: self.hide_group(c.group))
-        m.addAction(ic("folder"), "Groepen tonen / verbergen…", self.manage_groups)
+            m.addAction(f"Groep {self.group_label(c.group)} verbergen", lambda: self.hide_group(c.group))
+        m.addAction(ic("folder"), "Zendergroepen beheren…", self.manage_groups)
         m.exec(self.list.mapToGlobal(pos))
 
     def link_epg(self, i):
@@ -2521,10 +2523,10 @@ class MainWindow(QMainWindow):
         c = self.channels[i]
         choices = self.epg.channel_choices()
         d = QDialog(self)
-        d.setWindowTitle(f"Gids koppelen — {c.name}")
+        d.setWindowTitle(f"Tv-gids koppelen – {c.name}")
         T.fit_to_screen(d, 520, 640)
         v = QVBoxLayout(d)
-        lab = QLabel(f"Kies welke zender uit de TV-gids bij <b>{c.name}</b> hoort.")
+        lab = QLabel(f"Kies welke zender uit de tv-gids bij <b>{c.name}</b> hoort.")
         lab.setWordWrap(True)
         v.addWidget(lab)
         q = QLineEdit()
@@ -2553,7 +2555,7 @@ class MainWindow(QMainWindow):
             q.setText(core.tidy_name(c.name)[0])
         bb = QDialogButtonBox()
         ok = bb.addButton("Koppelen", QDialogButtonBox.AcceptRole)
-        rm = bb.addButton("Koppeling weghalen", QDialogButtonBox.DestructiveRole) if cur_cid else None
+        rm = bb.addButton("Koppeling verwijderen", QDialogButtonBox.DestructiveRole) if cur_cid else None
         bb.addButton("Annuleren", QDialogButtonBox.RejectRole)
         v.addWidget(bb)
         result = {}
@@ -2574,7 +2576,7 @@ class MainWindow(QMainWindow):
         save_settings(self.s)
         self.list.viewport().update()
         self.update_info()
-        self.osd("Gids gekoppeld" if result["cid"] else "Koppeling weggehaald")
+        self.osd("Tv-gids gekoppeld" if result["cid"] else "Koppeling verwijderd")
 
     def move_fav(self, url, delta):
         favs = self.s["favorites"]
@@ -2590,7 +2592,7 @@ class MainWindow(QMainWindow):
         if gname not in hg:
             hg.append(gname)
         self.refresh_groups()
-        self.osd(f"Groep '{self.group_label(gname)}' verborgen (terugzetten: Groepen beheren)", 3000)
+        self.osd(f"{self.group_label(gname)} verborgen\nTerugzetten via Zendergroepen beheren", 3000)
 
     def manage_groups(self):
         d = GroupManager(self)
@@ -2608,9 +2610,9 @@ class MainWindow(QMainWindow):
                 m.addAction("Lijst hernoemen…", lambda: self.rename_list(gname[1:]))
                 m.addAction("Lijst verwijderen…", lambda: self.delete_list(gname[1:]))
             else:
-                m.addAction(f"Groep '{self.group_label(gname)}' verbergen", lambda: self.hide_group(gname))
+                m.addAction(f"Groep {self.group_label(gname)} verbergen", lambda: self.hide_group(gname))
         m.addAction("Nieuwe zenderlijst…", lambda: self.new_list())
-        m.addAction("Groepen beheren…", self.manage_groups)
+        m.addAction("Zendergroepen beheren…", self.manage_groups)
         m.exec(self.group.mapToGlobal(pos))
 
     def toggle_fav(self, i=None):
@@ -2623,7 +2625,7 @@ class MainWindow(QMainWindow):
             self.osd("Verwijderd uit favorieten")
         else:
             self.s["favorites"].append(url)
-            self.osd("★ Toegevoegd aan favorieten")
+            self.osd("Toegevoegd aan favorieten")
         self.refresh_list()
 
     # ------------------------------------------------------------ afspelen
@@ -2671,7 +2673,8 @@ class MainWindow(QMainWindow):
             self.player["pause"] = False
             self.player.play(c.url)
         except Exception as e:
-            self.statusBar().showMessage(f"Fout bij afspelen: {e}", 8000)
+            self._log_err("afspelen", e)
+            self.statusBar().showMessage("Afspelen is niet gelukt. Probeer het opnieuw.", 8000)
             return
         self.want_play, self.last_start = True, time.time()
         self.s["last_url"] = c.url
@@ -2718,7 +2721,7 @@ class MainWindow(QMainWindow):
             if c.number == n:
                 self.play(i)
                 return
-        self.osd(f"Zender {n} bestaat niet")
+        self.osd(f"Zender {n} niet gevonden")
 
     def now_next(self, c, fetch=True):
         cur = nxt = None
@@ -2785,7 +2788,7 @@ class MainWindow(QMainWindow):
             self.info_prog.show()
             self.info_desc.setText(cur[3][:600] if cur[3] else "")
         else:
-            self.info.setText("Geen programma-informatie")
+            self.info.setText("Geen programmagegevens")
             self.info_time.setText("")
             self.info_prog.hide()
             self.info_desc.setText("")
@@ -2813,8 +2816,8 @@ class MainWindow(QMainWindow):
         self.info_prog.setVisible(bool(dur))
         if dur:
             self.info_prog.setValue(int(1000 * pos / dur))
-        self.info_desc.setText("← → = 10 s terug/vooruit · Spatie = pauze" +
-                               (" · N = volgende aflevering" if self.vod_queue else ""))
+        self.info_desc.setText("← →: 10 s terug of vooruit   ·   Spatie: pauze" +
+                               ("   ·   N: volgende aflevering" if self.vod_queue else ""))
         self.info_next.clear()
         for _u, t, _m in self.vod_queue[:6]:
             self.info_next.addItem(t)
@@ -2848,7 +2851,8 @@ class MainWindow(QMainWindow):
             self.player["pause"] = False
             self.player.play(url)
         except Exception as e:
-            self.statusBar().showMessage(f"Fout bij afspelen: {e}", 8000)
+            self._log_err("afspelen", e)
+            self.statusBar().showMessage("Afspelen is niet gelukt. Probeer het opnieuw.", 8000)
             return
         if getattr(self, "_zoom_url", None) != url:          # zelfde film opnieuw (na HDR-wissel): zoom blijft staan
             self._zoom_url = url
@@ -2860,7 +2864,7 @@ class MainWindow(QMainWindow):
             ic = self.posters.icon(u) if u else None
             return ic.pixmap(self.posters.size) if ic else None
         self.loading.start(title, poster_pm if poster else None, "film",
-                           f"Verder vanaf {fmt_time(pos)}  (Home = vanaf begin)" if pos > 30 else "")
+                           f"Verder vanaf {fmt_time(pos)}   ·   Home: vanaf het begin" if pos > 30 else "")
         QTimer.singleShot(1200, lambda: self.banner.show_vod())
         if not self.player_mode:
             self._prev_page_vod = self.page_key()
@@ -2891,7 +2895,7 @@ class MainWindow(QMainWindow):
         for page in (self.films, self.series):
             if page.items:
                 page.reload_resume()
-        self.osd(f"{n} titel{'s' if n != 1 else ''} uit Verder kijken gehaald", 2500)
+        self.osd(f"{n} titel{'s' if n != 1 else ''} verwijderd uit Verder kijken", 2500)
 
     def _vod_tick(self):
         """Hervatpunt bijhouden; bij het einde de volgende aflevering starten."""
@@ -3056,9 +3060,8 @@ class MainWindow(QMainWindow):
         self.video.update()
         if self.player_mode:
             self.exit_player()
-        QMessageBox.information(self, "Film / aflevering niet beschikbaar",
-                                f"{v['title']}\n\n{why}\n\nDit ligt bij je provider, niet aan ZoomTV. "
-                                "Probeer het later nog eens, of kies een andere titel.")
+        QMessageBox.information(self, "Titel niet beschikbaar",
+                                f"{v['title']}\n\n{why}\n\nJe provider levert deze titel nu niet. Probeer het later opnieuw of kies een andere titel.")
 
     def _vod_watchdog(self, v, pos, idle):
         """Film/aflevering die niet op gang komt (vooral bij hervatten): opnieuw proberen in plaats van stilstaan.
@@ -3117,13 +3120,13 @@ class MainWindow(QMainWindow):
             pass
         if v["tries"] <= 1:
             # verse verbinding: even wachten zodat de server de vorige verbinding heeft losgelaten (max. 1 verbinding)
-            self.osd("Komt niet op gang… opnieuw proberen", 3000)
+            self.osd("Laden duurt langer dan normaal. Nieuwe poging…", 3000)
             start, v["seek_to"] = "none", (resume or None)
         elif v["tries"] == 2 and resume:
-            self.osd(f"Opnieuw: eerst starten, dan doorspoelen naar {fmt_time(resume)}…", 4000)
+            self.osd(f"Nieuwe poging, verder vanaf {fmt_time(resume)}…", 4000)
             start, v["seek_to"] = "none", resume
         else:
-            self.osd("Deze film/aflevering wil niet starten.\nProbeer later opnieuw, of kies 'Diagnose kopiëren' (menu Help).",
+            self.osd("Deze titel kan nu niet worden afgespeeld.\nProbeer het later opnieuw.",
                      8000)
             self.vod = None
             self.video.idle = True
@@ -3208,7 +3211,7 @@ class MainWindow(QMainWindow):
         wait = 4 if self.retries < 3 else min(20, 4 + 4 * (self.retries - 2))
         if idle and self.want_play and self.current is not None and self.vod is None and time.time() - self.last_start > wait:
             self.retries += 1
-            self.statusBar().showMessage(f"Verbinding verbroken — opnieuw verbinden (poging {self.retries})…", 4000)
+            self.statusBar().showMessage("Verbinding verbroken. Opnieuw verbinden…", 4000)
             self.play(self.current, retry=True)
             return
 
@@ -3271,7 +3274,7 @@ class MainWindow(QMainWindow):
             self._sz_wide_back = True
             mode = 0
             if not quiet:
-                self.osd("Zoom: Normaal (Superzoom alleen op het brede scherm)")
+                self.osd("Superzoom werkt alleen op een breed scherm")
                 quiet = True
         self.zoom_mode = mode
         self.crop_gen += 1
@@ -3309,12 +3312,12 @@ class MainWindow(QMainWindow):
         wide = self._screen_wide()
         if not wide and self.zoom_mode == 1:
             self.set_zoom(1, quiet=True, auto=True)          # wordt op dit scherm Normaal
-            self.osd("Zoom: Normaal (16:9-scherm)", 1500)
+            self.osd("Zoom: Normaal", 1500)
             self._log_note("16:9-scherm: Superzoom -> Normaal")
         elif wide and self.zoom_mode == 0 and getattr(self, "_sz_wide_back", False):
             self._sz_wide_back = False
             self.set_zoom(1, quiet=True, auto=True)
-            self.osd("Zoom: Superzoom (breed scherm)", 1500)
+            self.osd("Zoom: Superzoom", 1500)
             self._log_note("breed scherm: weer Superzoom")
         else:
             self.update_superzoom()
@@ -3351,7 +3354,7 @@ class MainWindow(QMainWindow):
         try:
             p.command_async("set", "glsl-shaders", joined)
         except Exception as e:
-            self.osd(f"Shader-fout: {e}", 4000)
+            self._log_err("beeldfilter", e)
 
     def _set_aspect_override(self, aspect):
         """Laat mpv het beeld in deze verhouding tonen.
@@ -3437,7 +3440,7 @@ class MainWindow(QMainWindow):
             self._apply_shaders()
             self._sz_a = key
         except Exception as e:
-            self.osd(f"Superzoom-shader fout: {e}")
+            self._log_err("Superzoom", e)
 
     def superzoom_crop(self, d):
         if self.zoom_mode != 1:
@@ -3446,7 +3449,7 @@ class MainWindow(QMainWindow):
         self.s["superzoom_crop"] = v
         self._sz_a = None
         self.update_superzoom()
-        self.osd(f"Superzoom: boven/onder bijsnijden {v}%", 1200)
+        self.osd(f"Superzoom: bijsnijden {v}%", 1200)
 
     def superzoom_strength(self, d):
         if self.zoom_mode != 1:
@@ -3455,7 +3458,7 @@ class MainWindow(QMainWindow):
         self.s["superzoom_strength"] = v
         self._sz_a = None
         self.update_superzoom()
-        self.osd(f"Superzoom-sterkte {v}%", 1200)
+        self.osd(f"Superzoom: uitrekken {v}%", 1200)
 
     def start_autocrop(self, gen):
         p = self.player
@@ -3467,7 +3470,8 @@ class MainWindow(QMainWindow):
                 p["hwdec"] = "auto-copy-safe"  # cropdetect heeft de frames in het geheugen nodig
             p.command("vf", "add", "@zcd:lavfi=[cropdetect=limit=24:round=2:reset=0]")
         except Exception as e:
-            self.osd(f"Auto-bijsnijden niet mogelijk: {e}")
+            self._log_err("bijsnijden", e)
+            self.osd("Bijsnijden is niet beschikbaar met deze videoweergave")
             return
         QTimer.singleShot(2000, lambda: self.finish_autocrop(gen))
 
@@ -3522,7 +3526,7 @@ class MainWindow(QMainWindow):
                 self.player[k] = 0.0
             except Exception:
                 pass
-        self.osd("Zoom gereset")
+        self.osd("Standaardzoom hersteld")
 
     # ------------------------------------------------------------ overige acties
     def toggle_fullscreen(self):
@@ -3642,7 +3646,7 @@ class MainWindow(QMainWindow):
         elif mode == "" and getattr(self, "_rr_set", None):
             self._restore_hz()
             if not quiet:
-                self.osd("Verversingssnelheid: terug naar de Windows-instelling", 2500)
+                self.osd("Verversingssnelheid: Windows-instelling", 2500)
         self._rr_fps = None
 
     def _set_hz(self, hz, quiet=False, why=""):
@@ -3674,7 +3678,7 @@ class MainWindow(QMainWindow):
             if why:
                 self.osd(f"Scherm: {hz} Hz" + (f"  ({why})" if why != "-" else ""), 3000)
         elif why:
-            self.osd(f"Scherm kon niet naar {hz} Hz", 3000)
+            self.osd(f"Dit scherm ondersteunt {hz} Hz niet", 3000)
 
     def _restore_hz(self, wait=False):
         dev = getattr(self, "_rr_set", None)
@@ -3746,11 +3750,11 @@ class MainWindow(QMainWindow):
             self._restore_hz()
             self.s["refresh_mode"] = ""
             self.save_now()
-            self.osd("Beeld bleef hangen: verversingssnelheid teruggezet naar de Windows-stand", 6000)
+            self.osd("Verversingssnelheid teruggezet naar de Windows-instelling", 6000)
             log("Hz-wissel teruggedraaid")
             QTimer.singleShot(1500, self._kick_video)
         else:
-            self.osd("Beeld bleef hangen: zender opnieuw gestart", 3000)
+            self.osd("Zender opnieuw gestart", 3000)
             log("zender opnieuw gestart")
             self.play(self.current, retry=True)
             self._fz = None
@@ -3782,9 +3786,14 @@ class MainWindow(QMainWindow):
         self._buf_restarts, self._buf_restart_at, self._buf_since = n + 1, now, None
         self._log_note(f"buffer bleef {limit} s leeg (binnenkomst {speed} Mbit/s): zender opnieuw gestart "
                        f"(keer {n + 1})")
-        self.osd("Zender bleef bufferen: opnieuw gestart", 3000)
+        self.osd("Zender opnieuw gestart", 3000)
         self.play(self.current, retry=True)
         return True
+
+    def _log_err(self, what, err):
+        """Technische details van een fout alleen in het foutenlogboek (nooit adressen: daar staan inloggegevens in)."""
+        self._log_note(f"{what} mislukt: {type(err).__name__ + ': ' if isinstance(err, BaseException) else ''}"
+                       + re.sub(r"\S+://\S+", "(adres)", str(err))[:200])
 
     def _log_note(self, text):
         try:
@@ -3810,10 +3819,10 @@ class MainWindow(QMainWindow):
             self._set_hz(best, why=f"{round(best / fps)}× {fps:g} fps")
 
     def refresh_menu(self, parent):
-        m = parent.addMenu("Verversingssnelheid monitor")
+        m = parent.addMenu("Verversingssnelheid")
         dev = self.screen_device()
         if not dmodes.AVAILABLE or not dev:
-            m.addAction("Alleen op Windows").setEnabled(False)
+            m.addAction("Niet beschikbaar op dit systeem").setEnabled(False)
             return m
         cur = (dmodes.current(dev) or (0, 0, 0))[2]
         mode = str(self.s.get("refresh_mode") or "")
@@ -3824,7 +3833,7 @@ class MainWindow(QMainWindow):
             self.save_now()
             self.apply_refresh_setting()
             self._auto_refresh()
-        for v, lab in [("", "Niet aanpassen (Windows-instelling)"),
+        for v, lab in [("", "Windows-instelling gebruiken"),
                        ] + [(str(h), dmodes.label(h)) for h in dmodes.rates(dev)]:
             a = m.addAction(lab + ("   ← nu" if v.isdigit() and int(v) == cur else ""), lambda v=v: choose(v))
             a.setCheckable(True)
@@ -4262,7 +4271,7 @@ class MainWindow(QMainWindow):
             if self.vod is not None:
                 QTimer.singleShot(150, lambda: self.banner.show_vod(2500))
             else:
-                self.osd(f"{'+' if secs > 0 else ''}{secs} s (buffer)", 1000)
+                self.osd(f"{'+' if secs > 0 else ''}{secs} s", 1000)
         except Exception:
             pass
 
@@ -4281,7 +4290,7 @@ class MainWindow(QMainWindow):
             return self.mini.key(k)
         if k.isdigit():
             self.digits = (self.digits + k)[-4:]
-            self.osd(f"Zender: {self.digits}_", 1500)
+            self.osd(f"{self.digits}", 1500)
             self.digit_timer.start()
             return
         if k == "ENTER" and self.digits:
@@ -4366,15 +4375,15 @@ class MainWindow(QMainWindow):
         # ==== Kijken
         km = sub(m, "play", "Kijken" + ("   ·   slaaptimer aan" if left is not None else ""))
         if playing:
-            km.addAction(ic("play" if self._opt("pause") else "pause"), "Pauze / verder\tSpatie", self.toggle_pause)
+            km.addAction(ic("play" if self._opt("pause") else "pause"), "Pauzeren / Afspelen\tSpatie", self.toggle_pause)
             km.addAction(ic("fs" if self.player_mode else "zoom"),
-                         "Volledig beeld verlaten\tEsc" if self.player_mode else "Volledig beeld\tF",
+                         "Volledig beeld sluiten\tEsc" if self.player_mode else "Volledig beeld\tF",
                          self.toggle_fullscreen)
         if live:
-            km.addAction(ic("guide"), "TV-gids\tG", self.open_guide)
+            km.addAction(ic("guide"), "Tv-gids\tG", self.open_guide)
             km.addAction(ic("list"), "Zenderlijst\tL", self.toggle_overlay)
         km.addAction(ic("search"), "Zoeken…\tCtrl+F", lambda: self.open_search())
-        km.addAction(ic("folder"), "Videobestand van de pc afspelen…", self.open_media_file)
+        km.addAction(ic("folder"), "Videobestand openen…", self.open_media_file)
         km.addSeparator()
         if self.previous is not None and self.previous < len(self.channels):
             km.addAction(ic("back"), f"Vorige zender: {self.channels[self.previous].name}\tBackspace",
@@ -4382,9 +4391,9 @@ class MainWindow(QMainWindow):
         if self.vod_queue:
             km.addAction(ic("nextep"), "Volgende aflevering\tN", self.next_episode)
         if c and live and self.can_catchup(c, self.now_next(c, fetch=False)[0]):
-            km.addAction(ic("restart"), "Programma vanaf het begin", self.restart_current)
+            km.addAction(ic("restart"), "Programma vanaf begin bekijken", self.restart_current)
         if playing:
-            km.addAction(ic("info"), "Stream-info\tT", self.info_osd.toggle)
+            km.addAction(ic("info"), "Technische gegevens\tT", self.info_osd.toggle)
         if getattr(self, "pip", None) is not None and self.pip.isVisible():
             km.addAction(ic("zoom"), "Beeld-in-beeld wisselen", self.pip.swap)
             km.addAction(ic("close"), "Beeld-in-beeld sluiten", self.close_pip)
@@ -4407,22 +4416,22 @@ class MainWindow(QMainWindow):
             a.setChecked(i == self.zoom_mode)
             grp.addAction(a)
         z.addSeparator()
-        szm = z.addMenu(f"Superzoom  ({self.s['superzoom_strength']}% · bijsnijden {self.s['superzoom_crop']}%)")
-        szm.addAction("Sterker\tCtrl+Num 6 / ]", lambda: self.superzoom_strength(10))
-        szm.addAction("Zwakker\tCtrl+Num 4 / [", lambda: self.superzoom_strength(-10))
+        szm = z.addMenu("Superzoom instellen")
+        szm.addAction("Meer uitrekken\tCtrl+Num 6 / ]", lambda: self.superzoom_strength(10))
+        szm.addAction("Minder uitrekken\tCtrl+Num 4 / [", lambda: self.superzoom_strength(-10))
         szm.addAction("Meer bijsnijden\tCtrl+Num 8 / Alt+↑", lambda: self.superzoom_crop(1))
         szm.addAction("Minder bijsnijden\tCtrl+Num 2 / Alt+↓", lambda: self.superzoom_crop(-1))
         # handmatig zoomen direct in dit menu (zoals vroeger), niet een laag dieper
         z.addSeparator()
         z.addAction("Inzoomen\t+", lambda: self.manual_zoom(ZOOM_STEP))
         z.addAction("Uitzoomen\t−", lambda: self.manual_zoom(-ZOOM_STEP))
-        z.addAction(ic("restart"), "Zoom resetten\tR", self.reset_manual)
+        z.addAction(ic("restart"), "Standaardzoom herstellen\tR", self.reset_manual)
         # ---- Geluid en ondertitels
         am = self.audio_menu(bg)
         am.setTitle("Geluid")
         am.setIcon(ic("audio"))
         am.addSeparator()
-        mute = am.addAction("Dempen\tM", self.toggle_mute)
+        mute = am.addAction("Geluid dempen\tM", self.toggle_mute)
         mute.setCheckable(True)
         mute.setChecked(bool(self._opt("mute")))
         bg.addMenu(am)
@@ -4434,17 +4443,17 @@ class MainWindow(QMainWindow):
         self.refresh_menu(bg)
 
         # ==== Mijn tv
-        mt = sub(m, "star", "Mijn tv")
+        mt = sub(m, "star", "Opnemen en favorieten")
         rm = sub(mt, "rec", "Opnemen")
         if self.live_rec:
             rm.addAction(ic("stop"), "Opname stoppen\tO", self.record_now)
         elif c is not None and live:
-            rm.addAction(ic("rec"), "Opnemen wat je kijkt\tO", self.record_now)
-            rm.addAction(ic("rec"), "Huidig programma opnemen (tot het einde)", self.record_current_programme)
-        rm.addAction(ic("guide"), "Opnames plannen (7 dagen vooruit)…", self.open_planner)
-        rm.addAction(ic("clock"), "Opname met eigen tijden…", self.schedule_dialog)
+            rm.addAction(ic("rec"), "Nu opnemen\tO", self.record_now)
+            rm.addAction(ic("rec"), "Huidig programma opnemen", self.record_current_programme)
+        rm.addAction(ic("guide"), "Opnames plannen…", self.open_planner)
+        rm.addAction(ic("clock"), "Opname op tijd instellen…", self.schedule_dialog)
         rm.addSeparator()
-        rm.addAction(ic("recs"), "Opnames en planning…\tP", self.open_recordings)
+        rm.addAction(ic("recs"), "Opnames…\tP", self.open_recordings)
 
         fm = mt
         mt.addSeparator()
@@ -4455,20 +4464,20 @@ class MainWindow(QMainWindow):
                          self.toggle_fav)
             self.list_submenu(fm, c.url)
         favs = set(self.s["favorites"])
-        fq = fm.addMenu(ic("starfill"), "Snel naar een favoriet")
+        fq = fm.addMenu(ic("starfill"), "Favoriete zenders")
         n = 0
         for i, ch in enumerate(self.channels):
             if ch.url in favs:
                 fq.addAction(f"{ch.number}  {ch.name}", lambda i=i: self.play(i))
                 n += 1
                 if n >= 25:
-                    fq.addAction("… meer in de groep ★ Favorieten").setEnabled(False)
+                    fq.addAction("Meer in de groep Favorieten").setEnabled(False)
                     break
         if not n:
-            fq.addAction("Nog geen favorieten — Ctrl+D bij een zender").setEnabled(False)
+            fq.addAction("Nog geen favorieten (toevoegen met Ctrl+D)").setEnabled(False)
         nrem = len(self._upcoming_reminders())
         self.reminders_menu(sub(fm, "bell", "Herinneringen" + (f"  ·  {nrem}" if nrem else "")))
-        fm.addAction(ic("folder"), "Groepen tonen / verbergen…", self.manage_groups)
+        fm.addAction(ic("folder"), "Zendergroepen beheren…", self.manage_groups)
 
         # ==== ZoomTV: instellingen, uiterlijk, account, hulp, afsluiten
         zm = sub(m, "set", "ZoomTV")
@@ -4480,28 +4489,28 @@ class MainWindow(QMainWindow):
             a = tm.addAction(T.theme_swatch(key), t["label"], lambda key=key: self.set_theme(key))
             a.setCheckable(True)
             a.setChecked(key == cur_theme)
-        om = lm.addMenu("Doorzichtigheid van alle menu's")
+        om = lm.addMenu("Doorzichtigheid")
         self.opacity_action(om)
         lg = lm.addAction("Zenderlogo's tonen", lambda: self.toggle_logos(not self.s["show_logos"]))
         lg.setCheckable(True)
         lg.setChecked(self.s["show_logos"])
         lm.addSeparator()
-        lm.addAction("Indeling Live TV aanpassen…", self.edit_live_layout)
-        lm.addAction("Indeling volledig beeld aanpassen (slepen)…", self.edit_layout)
-        lm.addAction("Knoppen in de balk…", self.edit_bar_buttons)
-        acm = zm.addMenu(ic("user"), "Account en playlist")
-        acm.addAction(ic("user"), "Xtream Codes-account…\tCtrl+K", self.open_settings)
-        acm.addAction("Playlist openen (URL)…\tCtrl+O", self.open_url)
-        acm.addAction("Playlist openen (bestand)…\tCtrl+Shift+O", self.open_file)
-        acm.addAction(ic("refresh"), "Zenders en TV-gids nu verversen\tF5", self.reload_all)
+        lm.addAction("Indeling van Live tv…", self.edit_live_layout)
+        lm.addAction("Indeling van volledig beeld…", self.edit_layout)
+        lm.addAction("Knoppen in de bedieningsbalk…", self.edit_bar_buttons)
+        acm = zm.addMenu(ic("user"), "Account en zenders")
+        acm.addAction(ic("user"), "Accountgegevens…\tCtrl+K", self.open_settings)
+        acm.addAction("Playlist openen via internetadres…\tCtrl+O", self.open_url)
+        acm.addAction("Playlist openen vanaf deze pc…\tCtrl+Shift+O", self.open_file)
+        acm.addAction(ic("refresh"), "Zenders en tv-gids vernieuwen\tF5", self.reload_all)
         acm.addSeparator()
         acm.addAction("Back-up maken…", self.do_backup)
-        acm.addAction("Back-up terugzetten…", self.do_restore)
+        acm.addAction("Back-up herstellen…", self.do_restore)
         hm = zm.addMenu(ic("help"), "Hulp")
         hm.addAction(ic("keyboard"), "Sneltoetsen\tF1", self.show_keys)
-        hm.addAction(ic("info"), "Diagnose kopiëren", self.copy_diagnosis)
+        hm.addAction(ic("info"), "Diagnosegegevens kopiëren", self.copy_diagnosis)
         hm.addAction("Foutenlogboek openen", self.open_error_log)
-        hm.addAction(ic("refresh"), "Controleren op nieuwe versie…",
+        hm.addAction(ic("refresh"), "Zoeken naar updates…",
                      lambda: self.updater.check(manual=True) if getattr(self, "updater", None) else None)
         hm.addSeparator()
         hm.addAction(f"Over ZoomTV {APP_VERSION}", self.show_about)
@@ -4521,7 +4530,7 @@ class MainWindow(QMainWindow):
         QMessageBox.about(self, f"Over {APP_NAME}",
                           f"<h2 style='margin:0'>ZoomTV</h2>"
                           f"<p style='margin-top:2px'>Versie {APP_VERSION}</p>"
-                          f"<p>IPTV-kijker met Superzoom, TV-gids, opnemen, films en series.</p>"
+                          f"<p>Tv-kijken met Superzoom, tv-gids, opnames, films en series.</p>"
                           f"<p style='color:gray'>Beeld en geluid: DirectShow met madVR en LAV Filters.<br>"
                           f"Gebouwd met PySide6 (Qt) en Python {sys.version.split()[0]}.</p>")
 
@@ -4533,9 +4542,9 @@ class MainWindow(QMainWindow):
     def reminders_menu(self, menu):
         rems = self._upcoming_reminders()
         if not rems:
-            menu.addAction("Geen herinneringen — zet er een in de TV-gids of via Zoeken").setEnabled(False)
+            menu.addAction("Geen herinneringen").setEnabled(False)
             return menu
-        T.menu_header(menu, "Klik om weg te halen")
+        T.menu_header(menu, "Klik om te verwijderen")
         for r in rems[:30]:
             d = dt.datetime.fromtimestamp(r["start"])
             menu.addAction(T.micon("bell"), f"{['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'][d.weekday()]} {d:%H:%M}"
@@ -4548,7 +4557,7 @@ class MainWindow(QMainWindow):
         if r in rems:
             rems.remove(r)
             save_settings(self.s)
-            self.osd(f"Herinnering weggehaald: {r.get('title', '')}", 2000)
+            self.osd(f"Herinnering verwijderd: {r.get('title', '')}", 2000)
 
     def set_theme(self, key):
         if key == (self.s.get("theme") or "indigo"):
@@ -4559,8 +4568,7 @@ class MainWindow(QMainWindow):
 
     def _ask_theme_restart(self):
         r = QMessageBox.question(self, "Opnieuw starten",
-                                 "De nieuwe weergave (kleurthema of indeling) wordt actief na een herstart.\n\n"
-                                 "ZoomTV nu opnieuw starten?", QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+                                 "De wijziging is zichtbaar na opnieuw opstarten.\n\nWil je ZoomTV nu opnieuw starten?", QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if r == QMessageBox.Yes:
             import backup
             save_settings(self.s)
@@ -4603,7 +4611,7 @@ class MainWindow(QMainWindow):
         if len(tracks) == 1:
             if not tracks[0].get("selected"):
                 self._set_track("aid", tracks[0].get("id"))
-            return self.osd("Er is maar één audiospoor", 2000)
+            return self.osd("Dit programma heeft één audiospoor", 2000)
         ids = [t.get("id") for t in tracks]
         cur = next((t.get("id") for t in tracks if t.get("selected")), None)
         nxt = ids[(ids.index(cur) + 1) % len(ids)] if cur in ids else ids[0]
@@ -4613,7 +4621,7 @@ class MainWindow(QMainWindow):
         t = next((t for t in self._audio_tracks() if t.get("selected")), None)
         if not t:
             return
-        self.osd(f"Audio: {self._track_label(t)}", 2500)
+        self.osd(f"Audiospoor: {self._track_label(t)}", 2500)
         if t.get("lang"):
             self.s["alang"] = t.get("lang")      # volgende keer (andere zender) dezelfde taal
             try:
@@ -4635,10 +4643,9 @@ class MainWindow(QMainWindow):
         t = next((x for x in self._audio_tracks() if x.get("id") == tid), {})
         codec = str(t.get("codec") or "")
         if self.audio_mode() != "pcm" and codec in ("ac3", "eac3", "dts", "truehd"):
-            self.osd(f"Geen geluid op dit spoor ({codec}). Je apparaat neemt het niet onbewerkt aan:\n"
-                     "rechtsklik → Geluid → Geluid naar… → Soort aansluiting → Standaard.", 6000)
+            self.osd("Dit audiospoor kan niet worden afgespeeld.\nKies een ander audiospoor.", 6000)
         else:
-            self.osd(f"Geen geluid op dit spoor ({codec or '?'}). Nieuwe poging…", 4000)
+            self.osd("Geluid wordt opnieuw gestart…", 4000)
             try:
                 self.player["aid"] = "no"
                 QTimer.singleShot(300, lambda: self._retry_audio(tid))
@@ -4715,22 +4722,22 @@ class MainWindow(QMainWindow):
             cur = accs[self.s.get("account", 0)].get("name", "") if accs else ""
             other = rec.get("account") and rec.get("account") != cur
             rec.update(status="mislukt", error=f"zender hoort bij account '{rec['account']}'" if other
-                       else "zender niet (meer) in de lijst")
+                       else "Zender niet meer beschikbaar")
             return self.save_recs()
         c = self.channels[i]
         playing = self.want_play and self.current is not None
         same = playing and self.channels[self.current].url == c.url
         via_player = same or (playing and self.max_connections() <= 1)
         if via_player and self.live_rec and self.live_rec != rec["id"]:
-            rec.update(status="mislukt", error="de speler neemt al iets anders op (max. 1 verbinding)")
+            rec.update(status="mislukt", error="Er loopt al een andere opname")
             return self.save_recs()
         if not via_player and self.max_connections() <= 1 and any(t.is_alive() for t in self.rec_threads.values()):
-            rec.update(status="mislukt", error="je account staat maar 1 verbinding tegelijk toe")
+            rec.update(status="mislukt", error="Je account ondersteunt één verbinding tegelijk")
             return self.save_recs()
         try:
             path = self._rec_path(rec, c)
         except OSError as e:
-            rec.update(status="mislukt", error=f"opnamemap: {e}")
+            rec.update(status="mislukt", error="Opnamemap niet beschikbaar")
             return self.save_recs()
         rec.update(status="bezig", file=path, parts=[path], error="")
         self.notify("Opname gestart", f"{rec.get('title') or 'Opname'} · {rec['channel_name']}")
@@ -4738,7 +4745,7 @@ class MainWindow(QMainWindow):
             rec["engine"] = "speler"
             if not same:
                 self.play(i, internal=True)
-                self.osd(f"● Opname gestart — overgeschakeld naar {c.name}", 4000)
+                self.osd(f"Opname gestart. Overgeschakeld naar {c.name}", 4000)
             self.live_rec = rec["id"]
             try:
                 self.player["stream-record"] = path
@@ -4780,9 +4787,9 @@ class MainWindow(QMainWindow):
         if t:
             t.stop()
             if not t.bytes:
-                status, rec["error"] = "mislukt", (t.error or "geen data ontvangen")
+                status, rec["error"] = "mislukt", (t.error or "Geen signaal ontvangen")
         rec["status"] = status
-        self.osd(f"■ Opname {status}: {rec['channel_name']}", 2500)
+        self.osd(f"Opname {status}: {rec['channel_name']}", 2500)
         self.notify(f"Opname {status}", f"{rec.get('title') or 'Opname'} · {rec['channel_name']}"
                     + (f"\n{rec.get('error')}" if status == "mislukt" and rec.get("error") else ""))
         self.save_recs()
@@ -4833,7 +4840,7 @@ class MainWindow(QMainWindow):
         c = self.channels[i]
         title = prog[2] or ""
         if not title:
-            self.osd("Dit programma heeft geen titel: een serie-opname kan niet", 3000)
+            self.osd("Serie-opname is niet mogelijk voor dit programma", 3000)
             return None
         old = self.series_rule_for(c.url, title)
         if old:
@@ -4846,7 +4853,7 @@ class MainWindow(QMainWindow):
         n = self.apply_series_rules(quiet=True)
         save_settings(self.s)
         when = f"rond {lt:%H:%M}" if same_time else "op elk tijdstip"
-        self.osd(f"● Serie-opname: {title} ({c.name}, {when}) — {n} aflevering(en) gepland", 4000)
+        self.osd(f"Serie-opname ingesteld: {title}\n{n} aflevering(en) gepland", 4000)
         return rule
 
     def remove_series_rule(self, rule, cancel_planned=True):
@@ -4938,11 +4945,11 @@ class MainWindow(QMainWindow):
         rems = self.s.setdefault("reminders", [])
         if rem:
             rems.remove(rem)
-            self.osd("🔕 Herinnering weggehaald", 2000)
+            self.osd("Herinnering verwijderd", 2000)
         else:
             rems.append({"id": uuid.uuid4().hex[:10], "channel_url": c.url, "channel_name": c.name,
                          "title": prog[2] or "", "start": st})
-            self.osd(f"🔔 Herinnering: {prog[2]} ({prog[0].astimezone():%a %H:%M})", 2500)
+            self.osd(f"Herinnering ingesteld: {prog[2]} ({prog[0].astimezone():%a %H:%M})", 2500)
         save_settings(self.s)
 
     def check_reminders(self):
@@ -4956,7 +4963,7 @@ class MainWindow(QMainWindow):
                     self._popups = [p for p in getattr(self, "_popups", []) if p.isVisible()] + [popup]
                     popup.show()
                     QApplication.alert(self, 0)
-                    self.osd(f"🔔 {r['title']} begint om {dt.datetime.fromtimestamp(r['start']):%H:%M} op {r['channel_name']}", 6000)
+                    self.osd(f"{r['title']} begint om {dt.datetime.fromtimestamp(r['start']):%H:%M} op {r['channel_name']}", 6000)
                     self.notify("Herinnering", f"{r['title']} begint om {dt.datetime.fromtimestamp(r['start']):%H:%M} "
                                                f"op {r['channel_name']}")
                 save_settings(self.s)
@@ -4985,7 +4992,7 @@ class MainWindow(QMainWindow):
         self._sleep_volume_back()
         if eov:
             self.sleep = {"mode": "eov"}
-            self.osd("Slaaptimer: stopt aan het eind van deze film / aflevering", 3000)
+            self.osd("Slaaptimer: stopt na deze film of aflevering", 3000)
         else:
             at = time.time() + max(60, seconds or 0)
             self.sleep = {"mode": "time", "at": at}
@@ -5001,7 +5008,7 @@ class MainWindow(QMainWindow):
         self.sleep = None
         self.sleep_timer.stop()
         if not quiet:
-            self.osd("Slaaptimer uit", 2000)
+            self.osd("Slaaptimer uitgeschakeld", 2000)
         self._sleep_ui()
 
     def sleep_extend(self, minutes=15):
@@ -5038,8 +5045,7 @@ class MainWindow(QMainWindow):
         left = sl["at"] - time.time()
         if left <= 60 and not sl.get("warned"):
             sl["warned"] = True
-            self.osd("Slaaptimer: over 1 minuut stopt het afspelen.\n"
-                     "Druk op een toets om 15 minuten te verlengen.", 12000)
+            self.osd("Afspelen stopt over 1 minuut\nDruk op een toets om 15 minuten te verlengen", 12000)
         if sl.get("warned") and left <= 20:
             try:                           # rustig zachter in de laatste 20 seconden
                 self.player["volume"] = max(0, int(float(self.s.get("volume", 100)) * max(0.0, left) / 20))
@@ -5059,7 +5065,7 @@ class MainWindow(QMainWindow):
                 self.player["mute"] = True
             except Exception:
                 pass
-            self.osd("Slaaptimer: de opname loopt door, het geluid staat uit", 6000)
+            self.osd("Slaaptimer: geluid gedempt, de opname loopt door", 6000)
         else:
             self.stop_playback()
         if self.s.get("sleep_screen_off", True):
@@ -5100,28 +5106,28 @@ class MainWindow(QMainWindow):
         m = QMenu("Slaaptimer", parent or self)
         left = self.sleep_left()
         if left == "eov":
-            T.menu_header(m, "Stopt aan het eind van deze film / aflevering", "sub")
+            T.menu_header(m, "Stopt na deze film of aflevering", "sub")
         elif left is not None:
             at = dt.datetime.fromtimestamp(self.sleep["at"])
             T.menu_header(m, f"Stopt over {self._dur_label(left)}  (om {at:%H:%M})", "sub")
         if left is not None:
-            m.addAction("Slaaptimer uitzetten", self.sleep_cancel)
+            m.addAction("Slaaptimer uitschakelen", self.sleep_cancel)
             if left != "eov":
-                m.addAction("15 minuten erbij", lambda: self.sleep_extend(15))
+                m.addAction("15 minuten verlengen", lambda: self.sleep_extend(15))
         T.menu_header(m, "Stoppen over")
         for n in self.SLEEP_MINUTES:
-            m.addAction(self._dur_label(n * 60).replace("1 uur 30 min", "1½ uur"),
+            m.addAction(self._dur_label(n * 60).replace("1 uur 30 min", "1 uur 30 min"),
                         lambda n=n: self.sleep_set(n * 60))
         if self.vod is not None:
-            m.addAction("Aan het eind van deze film / aflevering", lambda: self.sleep_set(eov=True))
+            m.addAction("Na deze film of aflevering", lambda: self.sleep_set(eov=True))
         elif self.current is not None and self.channels:
             cur = self.now_next(self.channels[self.current], fetch=False)[0]
             if cur and cur[1].timestamp() - time.time() > 120:
-                m.addAction(f"Na dit programma  ({cur[1].astimezone():%H:%M})",
+                m.addAction(f"Na dit programma ({cur[1].astimezone():%H:%M})",
                             lambda e=cur[1].timestamp(): self.sleep_set(e - time.time() + 30))
         if sys.platform == "win32":
             m.addSeparator()
-            a = m.addAction("Daarna ook het scherm uitzetten")
+            a = m.addAction("Daarna het scherm uitschakelen")
             a.setCheckable(True)
             a.setChecked(bool(self.s.get("sleep_screen_off", True)))
             a.toggled.connect(lambda on: self.s.__setitem__("sleep_screen_off", on))
@@ -5156,7 +5162,7 @@ class MainWindow(QMainWindow):
                 t.stop_ts = near["stop"]
             if prog[2] and prog[2] not in near["title"]:
                 near["title"] = (near["title"] + " + " + prog[2]) if near["title"] else prog[2]
-            self.osd(f"● Opname verlengd: {c.name} – {near['title']}", 3000)
+            self.osd(f"Opname verlengd: {near['title']} ({c.name})", 3000)
             self.save_recs()
             return near
         return self.record_programme(i, prog)
@@ -5164,7 +5170,7 @@ class MainWindow(QMainWindow):
     def add_recording(self, i, start, stop, title):
         c = self.channels[i]
         if self.find_overlap(c.url, start, stop):
-            self.osd("Hiervoor staat al een opname gepland", 2500)
+            self.osd("Deze opname is al gepland", 2500)
             return None
         rec = rec_mod.new_rec(c, start, stop, title)
         accs = self.s.get("accounts") or []
@@ -5174,7 +5180,7 @@ class MainWindow(QMainWindow):
         if start <= time.time():
             self.start_recording(rec)
         else:
-            self.osd(f"● Gepland: {c.name} – {title}  ({dt.datetime.fromtimestamp(start):%a %H:%M})", 3000)
+            self.osd(f"Opname gepland: {title} ({c.name}, {dt.datetime.fromtimestamp(start):%a %H:%M})", 3000)
             self.save_recs()
         return rec
 
@@ -5203,7 +5209,7 @@ class MainWindow(QMainWindow):
             return
         cur, _ = self.now_next(self.channels[self.current])
         if not cur:
-            self.osd("Geen programma-info: gebruik 'Opnemen wat je kijkt' (O)", 3000)
+            self.osd("Geen programmagegevens beschikbaar.\nKies Nu opnemen (O).", 3000)
             return
         self.record_programme(self.current, cur)
 
@@ -5234,8 +5240,7 @@ class MainWindow(QMainWindow):
             rec = self._rec(self.live_rec)
             if rec and (target is None or target.url != rec["channel_url"]):
                 r = QMessageBox.question(self, "Opname loopt",
-                                         f"Er loopt een opname van {rec['channel_name']}.\n"
-                                         f"Bij {action} stopt die opname.\n\nToch doorgaan?")
+                                         f"Er loopt een opname van {rec['channel_name']}. Als je doorgaat, stopt deze opname.\n\nWil je doorgaan?")
                 if r != QMessageBox.Yes:
                     return False
                 self.stop_recording(rec, "gestopt")
@@ -5244,11 +5249,9 @@ class MainWindow(QMainWindow):
             rec = bg[0]
             box = QMessageBox(self)
             box.setWindowTitle("Opname op de achtergrond")
-            box.setText(f"Er wordt op de achtergrond {rec['channel_name']} opgenomen.\n"
-                        "Je account staat maar 1 verbinding tegelijk toe, dus een andere zender kijken\n"
-                        "verstoort waarschijnlijk de opname.")
-            watch = box.addButton(f"Kijk naar {rec['channel_name']} (opname loopt door)", QMessageBox.AcceptRole)
-            anyway = box.addButton("Toch andere zender", QMessageBox.DestructiveRole)
+            box.setText(f"{rec['channel_name']} wordt opgenomen.\nJe account ondersteunt één verbinding tegelijk. Als je een andere zender kiest, kan de opname worden onderbroken.")
+            watch = box.addButton(f"{rec['channel_name']} bekijken", QMessageBox.AcceptRole)
+            anyway = box.addButton("Andere zender kiezen", QMessageBox.DestructiveRole)
             box.addButton("Annuleren", QMessageBox.RejectRole)
             box.exec()
             if box.clickedButton() == watch:
@@ -5395,13 +5398,12 @@ class MainWindow(QMainWindow):
                 "---- crash.log ----", crash_tail(os.path.join(SETTINGS_DIR, "crash.log"), 60, since),
                 "---- hang.log (waar ZoomTV vastliep) ----", tail(os.path.join(SETTINGS_DIR, "hang.log"), 60)]
         QApplication.clipboard().setText(_scrub("\n".join(info)))
-        QMessageBox.information(self, APP_NAME, "De diagnose staat op het klembord (zonder je wachtwoord).\n"
-                                                "Plak hem met Ctrl+V in je hulpvraag.")
+        QMessageBox.information(self, APP_NAME, "De diagnosegegevens zijn gekopieerd, zonder wachtwoorden.\nPlak ze met Ctrl+V in je bericht.")
 
     def open_error_log(self):
         from PySide6.QtGui import QDesktopServices
         if not os.path.exists(ERROR_LOG):
-            QMessageBox.information(self, APP_NAME, "Er zijn nog geen fouten vastgelegd. 👍")
+            QMessageBox.information(self, APP_NAME, "Er zijn geen fouten vastgelegd.")
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(ERROR_LOG))
 
@@ -5410,7 +5412,7 @@ class MainWindow(QMainWindow):
         screens = QApplication.screens()
         others = [sc for sc in screens if sc != self.screen()]
         if not others:
-            self.osd("Geen tweede scherm gevonden", 2500)
+            self.osd("Er is geen tweede scherm aangesloten", 2500)
             return
         self.s["guide_screen"] = others[0].name()
         self.s["guide_fullscreen"] = True
@@ -5443,7 +5445,7 @@ class MainWindow(QMainWindow):
             menu.addAction("Geen audiosporen").setEnabled(False)
         menu.addSeparator()
         adv = menu
-        for key, label in (("audio_norm", "Gelijk volume (normaliseren)"), ("audio_night", "Nachtmodus (harde geluiden zachter)")):
+        for key, label in (("audio_norm", "Volume gelijkhouden"), ("audio_night", "Nachtmodus")):
             a = adv.addAction(label, lambda key=key, label=label: self.toggle_audio(key, label))
             a.setCheckable(True)
             a.setChecked(bool(self.s.get(key)))
@@ -5452,9 +5454,9 @@ class MainWindow(QMainWindow):
             delay = float(self.player["audio-delay"])
         except Exception:
             delay = 0.0
-        adv.addAction(f"Geluid 50 ms eerder  (nu {delay * 1000:+.0f} ms)", lambda: self.audio_delay(-0.05))
+        adv.addAction(f"Geluid 50 ms eerder (nu {delay * 1000:+.0f} ms)", lambda: self.audio_delay(-0.05))
         adv.addAction("Geluid 50 ms later", lambda: self.audio_delay(0.05))
-        adv.addAction("Geluid: vertraging resetten", lambda: self.audio_delay(None))
+        adv.addAction("Vertraging herstellen", lambda: self.audio_delay(None))
         return menu
 
     # grootte in pixels (mpv: bij een beeldhoogte van 720; schaalt mee met het scherm)
@@ -5546,7 +5548,8 @@ class MainWindow(QMainWindow):
         try:
             self.player.command("sub-add", path, "select", os.path.basename(path))
         except Exception as e:
-            QMessageBox.warning(self, "Ondertitel", f"Laden is mislukt: {e}")
+            self._log_err("ondertitel laden", e)
+            QMessageBox.warning(self, "Ondertitels", "Deze ondertitels konden niet worden geladen. Kies een andere versie.")
             return
         for k, v in self.sub_options().items():
             try:
@@ -5579,7 +5582,7 @@ class MainWindow(QMainWindow):
             cur = 0.0 if d is None else float(self.player["sub-delay"] or 0) + d
             self.player["sub-delay"] = round(cur, 2)
             self.osd(f"Ondertitels {abs(cur):.1f} s {'later' if cur > 0 else 'eerder'}".replace(".", ",") if cur else
-                     "Ondertitels: timing gereset", 1500)
+                     "Timing van ondertitels hersteld", 1500)
         except Exception:
             pass
 
@@ -5636,13 +5639,13 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(bool(t.get("selected")))
         if not subs:
-            na = menu.addAction("(deze uitzending heeft geen ondertitels)")
+            na = menu.addAction("Geen ondertitels beschikbaar")
             na.setEnabled(False)
 
         s = self.s
         menu.addSeparator()
         if self.vod is not None:
-            menu.addAction(T.micon("search"), "Ondertitels zoeken op OpenSubtitles…", self.opensubs_search)
+            menu.addAction(T.micon("search"), "Ondertitels zoeken…", self.opensubs_search)
         look = menu.addMenu(T.micon("palette"), "Weergave")        # compact: in een submenu
 
         def choice(title, items, key, cur):
@@ -5661,8 +5664,8 @@ class MainWindow(QMainWindow):
                "sub_style", int(s.get("sub_style", 0)))
         choice(f"Positie: {self.SUB_POS[int(s.get('sub_pos', 0))][0]}", [x[0] for x in self.SUB_POS],
                "sub_pos", int(s.get("sub_pos", 0)))
-        look.addAction("Lettertype, grootte en rand aanpassen…", self.sub_dialog)
-        nl = look.addAction("Nederlandse ondertitels automatisch aan",
+        look.addAction("Opmaak aanpassen…", self.sub_dialog)
+        nl = look.addAction("Nederlandse ondertitels automatisch tonen",
                             lambda: self.set_sub("sub_auto_nl", not s.get("sub_auto_nl", True)))
         nl.setCheckable(True)
         nl.setChecked(bool(s.get("sub_auto_nl", True)))
@@ -5678,7 +5681,7 @@ class MainWindow(QMainWindow):
         tm.addAction("0,1 s eerder", lambda: self.sub_delay(-0.1))
         tm.addAction("0,1 s later", lambda: self.sub_delay(0.1))
         if delay:
-            tm.addAction("Timing resetten", lambda: self.sub_delay(None))
+            tm.addAction("Timing herstellen", lambda: self.sub_delay(None))
         return menu
 
     # ------------------------------------------------------------ terugkijken
@@ -5692,7 +5695,7 @@ class MainWindow(QMainWindow):
     def catchup_play(self, i, prog, offset=0):
         c = self.channels[i]
         if not self.can_catchup(c, prog):
-            self.osd("Terugkijken is voor deze zender niet beschikbaar", 2500)
+            self.osd("Terugkijken is niet beschikbaar voor deze zender", 2500)
             return
         minutes = int((prog[1].timestamp() - prog[0].timestamp()) / 60) + 5
         url = self.xtream.timeshift_url(c.stream_id, prog[0], minutes)
@@ -5702,9 +5705,9 @@ class MainWindow(QMainWindow):
                                    "plot": (prog[3] if len(prog) > 3 else "") or ""},
                       start_at=offset if offset > 30 else None, from_start=offset <= 30)
         if offset > 30:
-            self.osd(f"⟲ Terugkijken vanaf {(prog[0] + dt.timedelta(seconds=offset)).astimezone():%H:%M}", 2500)
+            self.osd(f"Terugkijken vanaf {(prog[0] + dt.timedelta(seconds=offset)).astimezone():%H:%M}", 2500)
         else:
-            self.osd("⟲ Vanaf het begin" if live else "⟲ Terugkijken", 2500)
+            self.osd("Vanaf het begin" if live else "Terugkijken", 2500)
 
     def restart_current(self):
         """Huidig programma vanaf het begin (als de provider dat ondersteunt)."""
@@ -5798,7 +5801,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
             self._apply_trick(0)
-            self.osd("⏮ Begin bereikt" if sp < 0 else "Live bereikt", 1500)
+            self.osd("Begin bereikt" if sp < 0 else "Live bereikt", 1500)
             return
         self._trick_pos = pos + step
         try:
@@ -5838,7 +5841,7 @@ class MainWindow(QMainWindow):
         if self.current is not None:
             c = self.channels[self.current]
             if self.can_catchup(c, self.now_next(c)[0]):
-                return "⟲ terugkijken via provider"
+                return "terugkijken via provider"
         return "verder terug kan niet (buffer te kort)"
 
     def seek_live_to(self, t):
@@ -5870,7 +5873,7 @@ class MainWindow(QMainWindow):
                 self.player.command("seek", str(lo + 1), "absolute")
             except Exception:
                 pass
-        self.osd(f"Verder terug kan niet: alleen de laatste {int(span // 60)} min. staan in de buffer", 3000)
+        self.osd(f"Je kunt tot {int(span // 60)} minuten terugspoelen", 3000)
 
     def go_live(self):
         self.trick_stop()
@@ -6071,7 +6074,7 @@ class MainWindow(QMainWindow):
         """Indeling aanpassen: OSD-onderdelen met de muis verplaatsen en vergroten (in volledig beeld)."""
         if self.current is None and self.vod is None:
             QMessageBox.information(self, "Indeling aanpassen",
-                                    "Start eerst een zender of film; de indeling pas je aan op het beeld zelf.")
+                                    "Start eerst een zender of film om de indeling aan te passen.")
             return
         if not self.player_mode:
             self.enter_player()
@@ -6114,15 +6117,14 @@ class MainWindow(QMainWindow):
             self.remote = None
             self._log_note(f"afstandsbediening niet gestart: {err}")
             if not quiet:
-                QMessageBox.warning(self, "Afstandsbediening", f"De afstandsbediening kon niet starten:\n{err}\n\n"
+                QMessageBox.warning(self, "Afstandsbediening", f"De afstandsbediening kon niet worden gestart.\n\nDetails: {err}\n\n"
                                     f"Mogelijk gebruikt een ander programma poort {remote.PORT} al.")
         elif not quiet:
-            self.osd("Afstandsbediening aan — open het adres uit Instellingen op je telefoon", 4000)
+            self.osd("Afstandsbediening ingeschakeld.\nOpen het adres uit Instellingen op je telefoon.", 4000)
             if sys.platform == "win32" and not self.s.get("remote_fw_done"):
                 # zonder regel in Windows Firewall blijft de pagina op de telefoon leeg/zwart
                 if QMessageBox.question(self, "Afstandsbediening",
-                                        "Windows Firewall blokkeert je telefoon waarschijnlijk nog.\n\n"
-                                        "Nu toestaan? Windows vraagt daarna om bevestiging.") == QMessageBox.Yes:
+                                        "Windows Firewall blokkeert mogelijk de verbinding met je telefoon.\n\nWil je de verbinding toestaan? Windows vraagt om bevestiging.") == QMessageBox.Yes:
                     if remote.open_firewall():
                         self.s["remote_fw_done"] = True
 
@@ -6139,7 +6141,7 @@ class MainWindow(QMainWindow):
         t.setToolTip(APP_NAME)
         menu = QMenu(self)
         menu.addAction("ZoomTV openen", self.show_from_tray)
-        menu.addAction("Opnames en planning…", lambda: (self.show_from_tray(), self.open_recordings()))
+        menu.addAction("Opnames…", lambda: (self.show_from_tray(), self.open_recordings()))
         menu.addSeparator()
         menu.addAction("ZoomTV afsluiten", self.quit_for_real)
         t.setContextMenu(menu)
@@ -6182,8 +6184,7 @@ class MainWindow(QMainWindow):
         self._in_tray = True
         save_settings(self.s)
         if getattr(self, "tray", None) is not None:
-            self.tray.showMessage(APP_NAME, "ZoomTV draait op de achtergrond voor je geplande opnames. "
-                                            "Klik op het icoon bij de klok om terug te gaan.", self.tray.icon(), 6000)
+            self.tray.showMessage(APP_NAME, "ZoomTV blijft actief voor je geplande opnames. Open het programma via het pictogram bij de klok.", self.tray.icon(), 6000)
 
     def quit_for_real(self):
         self._quit_for_real = True
@@ -6200,16 +6201,16 @@ class MainWindow(QMainWindow):
         if (live or planned) and not getattr(self, "_quit_for_real", False):
             msg = []
             if live:
-                msg.append(f"{len(live)} opname(s) lopen nog.")
+                msg.append(f"Er lopen nog {len(live)} opname(s).")
             if planned:
-                msg.append(f"{len(planned)} geplande opname(s) worden alleen gemaakt als ZoomTV blijft draaien.")
+                msg.append(f"{len(planned)} geplande opname(s) starten alleen als ZoomTV actief blijft.")
             box = QMessageBox(self)
             box.setWindowTitle("Afsluiten")
             box.setIcon(QMessageBox.Question)
             box.setText("\n".join(msg))
-            bg = box.addButton("Op de achtergrond doorgaan", QMessageBox.AcceptRole) \
+            bg = box.addButton("Op achtergrond actief houden", QMessageBox.AcceptRole) \
                 if getattr(self, "tray", None) is not None else None
-            quit_b = box.addButton("Toch afsluiten", QMessageBox.DestructiveRole)
+            quit_b = box.addButton("Afsluiten", QMessageBox.DestructiveRole)
             box.addButton("Annuleren", QMessageBox.RejectRole)
             if bg is not None:
                 box.setDefaultButton(bg)
@@ -6377,8 +6378,8 @@ def log_error(kind, exc_type, exc, tb):
     w = getattr(app, "main_window", None) if app else None
     if w is not None:
         try:
-            w.statusBar().showMessage("Er is een fout opgetreden — details staan in het foutenlogboek (☰ → Hulp).", 10000)
-            w.osd("⚠ Er is een fout opgetreden. Zie ☰ → Hulp → Foutenlogboek openen.", 4000)
+            w.statusBar().showMessage("Er is iets misgegaan. Werkt iets niet goed, start ZoomTV dan opnieuw.", 10000)
+            w.osd("Er is iets misgegaan. Werkt iets niet goed, start ZoomTV dan opnieuw.", 4000)
         except Exception:
             pass
 

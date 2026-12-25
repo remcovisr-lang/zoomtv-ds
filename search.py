@@ -252,7 +252,7 @@ class SearchDialog(QDialog):
     def __init__(self, main):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("Zoeken — ZoomTV")
+        self.setWindowTitle("Zoeken – ZoomTV")
         self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         T.fit_to_screen(self, 1060, 780)
         self._index, self._indexing = None, False
@@ -267,7 +267,7 @@ class SearchDialog(QDialog):
         head.setStyleSheet("font-size:18pt; font-weight:bold; color:white;")
         v.addWidget(head)
         self.q = QLineEdit()
-        self.q.setPlaceholderText("Zoek een zender, programma, film of serie…   (of typ een zendernummer)")
+        self.q.setPlaceholderText("Zoek een zender, programma, film of serie")
         self.q.setClearButtonEnabled(True)
         self.q.addAction(icons.icon("search", T.MUTED, 20), QLineEdit.LeadingPosition)
         self.q.setStyleSheet("QLineEdit { font-size:14pt; padding:10px 12px; border-radius:14px; }")
@@ -310,8 +310,7 @@ class SearchDialog(QDialog):
         self.res.customContextMenuRequested.connect(self.menu)
         self.res.installEventFilter(self)
         v.addWidget(self.res, 1)
-        hint = QLabel("Enter of klik = kijken / openen  ·  ↑ ↓ = kiezen  ·  rechtsklik = meer keuzes "
-                      "(herinnering, opnemen, terugkijken)  ·  Esc = sluiten")
+        hint = QLabel("Enter: openen   ·   Rechtsklik: meer opties   ·   Esc: sluiten")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         v.addWidget(hint)
@@ -405,8 +404,8 @@ class SearchDialog(QDialog):
         if len(q) >= 3 and not q.isdigit():
             r = self._find_progs(q)
             if r is None:
-                notes.append("TV-gids wordt doorzocht…" if self._indexing else
-                             ("TV-gids is nog niet geladen" if not m.epg else ""))
+                notes.append("Tv-gids wordt doorzocht…" if self._indexing else
+                             ("Tv-gids is nog niet geladen" if not m.epg else ""))
             else:
                 found["live"], found["later"], found["past"] = r
         self._found = found
@@ -511,9 +510,9 @@ class SearchDialog(QDialog):
                     it.setToolTip("Toon alleen deze soort")
             if not total:
                 too_short = len(self._q) < 2 and not self._q.isdigit()
-                self._msg("Typ nog een letter…" if too_short else
-                          f"Niets gevonden voor '{self.q.text().strip()}'." +
-                          ("" if self._notes else "  Tip: probeer een deel van de naam."))
+                self._msg("Typ minimaal 2 tekens" if too_short else
+                          f"Geen resultaten voor \"{self.q.text().strip()}\"" +
+                          ("" if self._notes else "  Probeer een kortere zoekterm."))
         lst.setUpdatesEnabled(True)
         self._update_chips()
         if keep and 0 <= row < lst.count():
@@ -531,8 +530,7 @@ class SearchDialog(QDialog):
             self._head("RECENT GEZOCHT")
             for t in rec:
                 self._row(("recent", t), t)
-        self._msg("Zoekt tegelijk in je zenders, de TV-gids (vanaf 3 letters), films en series. "
-                  "Een zendernummer werkt ook, bijv. 101.")
+        self._msg("Zoek in zenders, tv-gids, films en series, of typ een zendernummer.")
 
     def _update_chips(self):
         counts = {"chan": len(self._found.get("chan") or []),
@@ -768,7 +766,7 @@ class SearchDialog(QDialog):
                                lambda: (self._remember(), self.close(), m.catchup_play(i, p)))
             if p[0].timestamp() > now:
                 on = m.find_reminder(c.url, p[0].timestamp())
-                menu.addAction(ico("bell"), "Herinnering weghalen" if on else "Herinner me",
+                menu.addAction(ico("bell"), "Herinnering verwijderen" if on else "Herinnering instellen",
                                lambda: (m.toggle_reminder(i, p), self.search(keep=True)))
             if p[1].timestamp() > now:
                 menu.addAction(ico("rec"), "Opnemen", lambda: (m.record_programme(i, p), self.search(keep=True)))

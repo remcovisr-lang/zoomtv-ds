@@ -18,7 +18,7 @@ class PlannerDialog(QDialog):
     def __init__(self, main):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("Opnames plannen — ZoomTV")
+        self.setWindowTitle("Opnames plannen – ZoomTV")
         self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint |
                             Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
         T.fit_to_screen(self, 1250, 780)
@@ -84,14 +84,14 @@ class PlannerDialog(QDialog):
         btns = QHBoxLayout()
         self.rec_btn = QPushButton("Opnemen")
         self.rec_btn.setIcon(T.micon("rec", 16))
-        self.rec_btn.setToolTip("Gekozen programma's opnemen (Ctrl/Shift-klik = meerdere kiezen)")
+        self.rec_btn.setToolTip("Geselecteerde programma's opnemen")
         self.cancel_btn = QPushButton("Opname annuleren")
         self.cancel_btn.setIcon(T.micon("close", 16))
         self.series_btn = QPushButton("Elke aflevering…")
         self.series_btn.setIcon(T.micon("rec", 16))
         self.series_btn.setToolTip("Serie-opname: elke aflevering van dit programma op deze zender opnemen,\n"
                                    "ook afleveringen die later in de gids verschijnen")
-        self.bell_btn = QPushButton("Herinner me")
+        self.bell_btn = QPushButton("Herinnering instellen")
         self.bell_btn.setIcon(T.micon("bell", 16))
         recs_btn = QPushButton("Alle opnames…")
         recs_btn.setIcon(T.micon("recs", 16))
@@ -102,7 +102,7 @@ class PlannerDialog(QDialog):
         btns.addWidget(recs_btn)
         btns.addWidget(close)
         rv.addLayout(btns)
-        hint = QLabel("Klik op het rondje = opnemen aan/uit · dubbelklik = ook · Ctrl/Shift-klik = meerdere tegelijk")
+        hint = QLabel("Klik op het rondje om op te nemen. Selecteer meerdere programma's met Ctrl of Shift.")
         hint.setStyleSheet(f"color:{T.MUTED};")
         rv.addWidget(hint)
         split.addWidget(right)
@@ -321,7 +321,7 @@ class PlannerDialog(QDialog):
             menu.addAction(T.micon("close"), f"Serie-opname '{pr[2]}' stoppen",
                            lambda: (m.remove_series_rule(rule), self.fill_progs()))
         else:
-            menu.addAction(f"Elke aflevering rond {pr[0].astimezone():%H:%M} (geen nachtelijke herhalingen)",
+            menu.addAction(f"Elke aflevering rond {pr[0].astimezone():%H:%M} (aanbevolen)",
                            lambda: (m.add_series_rule(idx, pr, True), self.fill_progs()))
             menu.addAction("Elke aflevering, op elk tijdstip",
                            lambda: (m.add_series_rule(idx, pr, False), self.fill_progs()))

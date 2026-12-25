@@ -211,7 +211,7 @@ class ScheduleDialog(QDialog):
             QMessageBox.warning(self, "Opname", "Kies een zender.")
             return
         if self.stop.dateTime() <= self.start.dateTime():
-            QMessageBox.warning(self, "Opname", "Het einde moet na de start liggen.")
+            QMessageBox.warning(self, "Opname", "De eindtijd moet na de starttijd liggen.")
             return
         self.accept()
 
@@ -312,7 +312,7 @@ class RecordingsDialog(QDialog):
     def __init__(self, main, embedded=False):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("Opnames en planning — ZoomTV")
+        self.setWindowTitle("Opnames – ZoomTV")
         if embedded:   # als pagina in het hoofdvenster
             self.setWindowFlags(Qt.Widget)
         else:
@@ -320,7 +320,7 @@ class RecordingsDialog(QDialog):
             T.fit_to_screen(self, 1100, 520)
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 12, 16, 12)
-        t = QLabel("OPNAMES EN PLANNING")
+        t = QLabel("OPNAMES")
         t.setObjectName("ColTitle")
         v.addWidget(t)
         # opnames als kaartjes (zoals op het startscherm); Ctrl/Shift+klik = meerdere kiezen
@@ -352,17 +352,16 @@ class RecordingsDialog(QDialog):
         et.setAlignment(Qt.AlignCenter)
         et.setStyleSheet("font-size:16pt; font-weight:bold; color:white; background:transparent;")
         ev.addWidget(et)
-        ex = QLabel("Rechtsklik op een programma in de TV-gids om het op te nemen (ook elke aflevering),\n"
-                    "of druk tijdens het kijken op O om direct op te nemen wat je ziet.")
+        ex = QLabel("Klik met rechts op een programma in de tv-gids om het op te nemen,\nof druk tijdens het kijken op O.")
         ex.setAlignment(Qt.AlignCenter)
         ex.setObjectName("Muted")
         ex.setStyleSheet("font-size:11pt; background:transparent;")
         ev.addWidget(ex)
         eb = QHBoxLayout()
         eb.addStretch(1)
-        for text, icon, fn in (("Naar de TV-gids", "guide", main.open_guide),
-                               ("Opnames plannen (7 dagen)…", "rec", getattr(main, "open_planner", self.new)),
-                               ("Opname met eigen tijden…", "clock", self.new)):
+        for text, icon, fn in (("Naar de tv-gids", "guide", main.open_guide),
+                               ("Opnames plannen…", "rec", getattr(main, "open_planner", self.new)),
+                               ("Opname op tijd instellen…", "clock", self.new)):
             b = QPushButton("  " + text)
             b.setIcon(T.micon(icon, 16))
             b.clicked.connect(fn)
@@ -377,8 +376,8 @@ class RecordingsDialog(QDialog):
         # tekst alleen waar het icoon niet genoeg zegt; anders alleen het icoon met uitleg in de tooltip
         for text, icon, fn, tip in (("Nieuwe opname plannen…", "plus", self.new, ""),
                                     ("Stoppen / annuleren", "stop", self.cancel, ""),
-                                    ("", "play", self.play_selected, "Opname afspelen (of dubbelklik)"),
-                                    ("", "trash", self.remove, "Verwijderen (je kiest: alleen uit de lijst, of ook het bestand)"),
+                                    ("", "play", self.play_selected, "Opname afspelen"),
+                                    ("", "trash", self.remove, "Opname verwijderen"),
                                     ("", "folder", self.open_dir, "Opnamemap openen")):
             b = QPushButton(text)
             b.setIcon(T.micon(icon, 16))
@@ -394,7 +393,7 @@ class RecordingsDialog(QDialog):
         bar.addWidget(self.note)
         v.addLayout(bar)
         # ---- serie-opnames (elke aflevering van een programma)
-        st = QLabel("SERIE-OPNAMES  ·  elke aflevering wordt vanzelf ingepland zodra hij in de gids staat")
+        st = QLabel("SERIE-OPNAMES  ·  nieuwe afleveringen worden automatisch gepland")
         st.setObjectName("ColTitle")
         v.addWidget(st)
         sr = QHBoxLayout()
@@ -406,10 +405,10 @@ class RecordingsDialog(QDialog):
         rb = QVBoxLayout()
         stop_rule = QPushButton("Serie-opname stoppen")
         stop_rule.setIcon(T.micon("close", 16))
-        stop_rule.setToolTip("Stopt deze serie-opname en haalt de nog geplande afleveringen weg")
+        stop_rule.setToolTip("Serie-opname stoppen en geplande afleveringen verwijderen")
         stop_rule.clicked.connect(self.remove_rule)
         rb.addWidget(stop_rule)
-        hint = QLabel("Nieuwe serie-opname: rechtsklik op een programma\nin de TV-gids → Elke aflevering opnemen")
+        hint = QLabel("Nieuwe serie-opname: klik met rechts op een programma\nin de tv-gids en kies Elke aflevering opnemen")
         hint.setStyleSheet("color:#999;")
         rb.addWidget(hint)
         rb.addStretch(1)
@@ -486,7 +485,7 @@ class RecordingsDialog(QDialog):
         self.empty.resize(self.table.viewport().size())
         n_plan = sum(1 for x in self.main.recs if x["status"] == "gepland")
         n_live = sum(1 for x in self.main.recs if x["status"] == "bezig")
-        self.note.setText(f"{n_live} bezig · {n_plan} gepland · ZoomTV moet open blijven voor geplande opnames")
+        self.note.setText(f"{n_live} bezig · {n_plan} gepland · Houd ZoomTV geopend voor geplande opnames")
 
     def eventFilter(self, obj, e):
         from PySide6.QtCore import QEvent
@@ -502,7 +501,7 @@ class RecordingsDialog(QDialog):
             return
         if QMessageBox.question(self, "Serie-opname stoppen",
                                 f"Serie-opname '{rule['title']}' ({rule['channel_name']}) stoppen?\n"
-                                "Nog geplande afleveringen worden weggehaald; al opgenomen afleveringen blijven staan."
+                                "Geplande afleveringen worden verwijderd. Opgenomen afleveringen blijven bewaard."
                                 ) != QMessageBox.Yes:
             return
         self.main.remove_series_rule(rule)
@@ -531,7 +530,7 @@ class RecordingsDialog(QDialog):
         if not recs:
             return
         if any(r["status"] == "bezig" for r in recs):
-            QMessageBox.information(self, "Opname", "Stop de lopende opname eerst.")
+            QMessageBox.information(self, "Opname", "Stop eerst de lopende opname.")
             return
         files = []
         for r in recs:
@@ -545,9 +544,7 @@ class RecordingsDialog(QDialog):
             mb.setWindowTitle("Opname verwijderen")
             mb.setIcon(QMessageBox.Question)
             size = sum(os.path.getsize(f) for f in files)
-            mb.setText(f"{what} uit de lijst halen.\n\nOok het opgenomen bestand verwijderen? "
-                       f"({len(files)} bestand{'en' if len(files) != 1 else ''}, {fmt_size(size)})\n"
-                       "Het gaat naar de Prullenbak, dus je kunt het nog terughalen.")
+            mb.setText(f"{what} verwijderen?\n\nWil je ook het videobestand verwijderen? ({len(files)} bestand(en), {fmt_size(size)})\nHet wordt naar de Prullenbak verplaatst.")
             both = mb.addButton("Lijst en bestand", QMessageBox.DestructiveRole)
             only = mb.addButton("Alleen uit de lijst", QMessageBox.AcceptRole)
             mb.addButton("Annuleren", QMessageBox.RejectRole)
@@ -566,7 +563,7 @@ class RecordingsDialog(QDialog):
                         failed.append(os.path.basename(f))
                 if failed:
                     QMessageBox.warning(self, "Opname verwijderen",
-                                        "Deze bestanden konden niet verwijderd worden (in gebruik?):\n" + "\n".join(failed))
+                                        "Deze bestanden zijn nog in gebruik en konden niet worden verwijderd:\n" + "\n".join(failed))
         for r in recs:
             if r in self.main.recs:
                 self.main.recs.remove(r)

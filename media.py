@@ -540,7 +540,7 @@ def make_pages(main):
 
     class MediaPage(VodPage):
         NO_SOURCE = ("Nog geen mappen gekozen.\n\nKies je mappen met films en series via "
-                     "Instellingen → Mijn media (of de knop 'Mappen…' hierboven).")
+                     "Instellingen > Mijn media.")
         REFRESH_H = 0.25                        # mappen elk kwartier opnieuw bekijken
         GROUP_CATS = False                      # categorieën = je eigen mappen, zonder kopjes
 
@@ -598,7 +598,7 @@ def make_hub(main, films, series):
         except OSError:
             pass
         stack.currentWidget().ensure_loaded()
-        main.osd("Mijn media: mappen opnieuw bekeken", 1800)
+        main.osd("Mijn media is bijgewerkt", 1800)
 
     again = QPushButton("  Opnieuw zoeken")
     again.setIcon(T.micon("refresh", 16))
@@ -606,7 +606,7 @@ def make_hub(main, films, series):
     again.clicked.connect(rescan)
     dirs = QPushButton("  Mappen…")
     dirs.setIcon(T.micon("folder", 16))
-    dirs.setToolTip("Mappen met films en series kiezen (Instellingen → Mijn media)")
+    dirs.setToolTip("Mappen met films en series kiezen (Instellingen > Mijn media)")
     dirs.clicked.connect(lambda: main.open_settings(tab="Mijn media") if "tab" in main.open_settings.__code__.co_varnames
                          else main.open_settings())
     for b in (again, dirs):

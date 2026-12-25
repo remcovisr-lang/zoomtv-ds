@@ -177,7 +177,7 @@ class SearchDialog(QDialog):
     def __init__(self, main):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("Ondertitels zoeken — OpenSubtitles")
+        self.setWindowTitle("Ondertitels zoeken – OpenSubtitles")
         self.setObjectName("OsDlg")
         self.setStyleSheet(f"#OsDlg {{ background:{T.OSD_SOLID}; }}")
         T.fit_to_screen(self, 900, 560)
@@ -279,7 +279,7 @@ class SearchDialog(QDialog):
             except OsError as e:
                 self.bridge.done.emit((kind, None), str(e))
             except Exception as e:
-                self.bridge.done.emit((kind, None), f"Er is een fout opgetreden ({type(e).__name__}: {e})")
+                self.bridge.done.emit((kind, None), f"Zoeken naar ondertitels is niet gelukt ({type(e).__name__}).")
         threading.Thread(target=work, daemon=True).start()
 
     def search(self):

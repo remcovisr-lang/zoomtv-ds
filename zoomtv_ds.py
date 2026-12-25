@@ -202,7 +202,7 @@ def _open_second(self, big=None, chan=None):
 
 def _open_pip(self, i):
     if scherm2.SECOND:
-        return self.osd("Het kleine venster zit alleen in de ZoomTV op je hoofdscherm", 4000)
+        return self.osd("Beeld-in-beeld is alleen beschikbaar op je hoofdscherm", 4000)
     _open_second(self, None, self.channels[i])
 
 
@@ -217,7 +217,7 @@ def _free_account(self):
     w = _second(self)
     if w is not None and w.want and w.cur_acc == self.s.get("account", 0) and self.max_connections() <= 1:
         w.close()
-        self.osd("Tweede beeld gestopt: dit account staat maar 1 zender tegelijk toe", 4000)
+        self.osd("Beeld-in-beeld gestopt: je account ondersteunt één zender tegelijk", 4000)
 
 
 M = Z.MainWindow
@@ -288,7 +288,7 @@ def _set_zoom(self, mode, *a, **k):
     if self.zoom_mode == 1 and not k.get("quiet"):
         _sz_osd(self)
     if self.zoom_mode == 1 and not k.get("quiet") and (self.s.get("ds_renderer") or "madvr") == "evr":
-        self.osd("Superzoom werkt met madVR en MPC Video Renderer, niet met EVR", 4000)
+        self.osd("Superzoom is niet beschikbaar met EVR.\nKies een andere videoweergave.", 4000)
 
 
 def _reset_manual(self):
@@ -299,9 +299,9 @@ def _reset_manual(self):
         for k in ("superzoom_strength", "superzoom_crop"):
             self.s[k] = config.DEFAULTS[k]
         self.update_superzoom()
-        self.osd(f"Zoom gereset (Superzoom {self.s['superzoom_strength']}%, bijsnijden {self.s['superzoom_crop']}%)")
+        self.osd("Standaardzoom hersteld")
     else:
-        self.osd("Zoom gereset")
+        self.osd("Standaardzoom hersteld")
 
 
 M.reset_manual = _reset_manual
@@ -317,9 +317,9 @@ def _start_autocrop(self, gen, tries=0):
     if b is None and tries < 8:
         return QTimer.singleShot(1000, lambda: _start_autocrop(self, gen, tries + 1))
     if b == "fout":
-        self.osd("Zwarte balken zoeken lukt niet met deze beeldweergave", 4000)
+        self.osd("Bijsnijden is niet beschikbaar met deze videoweergave", 4000)
     else:
-        self.osd("Zwarte balken weggesneden" if b and max(b) > 0.01 else "Nog geen zwarte balken gezien, ik blijf kijken")
+        self.osd("Zwarte balken verwijderd" if b and max(b) > 0.01 else "Zwarte balken worden gezocht…")
 
 
 M.start_autocrop = _start_autocrop
@@ -343,7 +343,7 @@ def _with_ago(self, ago, fn):
 def _tell_from(self):
     back = self.prop("ds-rec-from") or 0
     if self.live_rec and back > 20:
-        self.osd(f"● Opname begint {back / 60:.0f} min terug" if back >= 90 else f"● Opname begint {back:.0f} s terug", 4000)
+        self.osd(f"Opname gestart, inclusief de laatste {back / 60:.0f} minuten" if back >= 90 else f"Opname gestart, inclusief de laatste {back:.0f} seconden", 4000)
 
 
 def _record_now(self):
@@ -391,26 +391,26 @@ def _build_context_menu(self):
     pt = getattr(self, "_partner", None)
     other = [s for s in QApplication.screens() if s is not self.screen()]
     if scherm2.SECOND:
-        m.addAction(Z.T.micon("close"), "Dit scherm sluiten", self.close)
+        m.addAction(Z.T.micon("close"), "Tweede scherm sluiten", self.close)
     elif pt is not None and pt.running():
         ts = m.addMenu(Z.T.micon("guide2"), "Tweede scherm")
         if self.current is not None and self.vod is None and pt.link:
             name = self.channels[self.current].name
-            ts.addAction(f"{name} daar ook aanzetten", lambda: pt.link and pt.link.send(speel=name))
-        ts.addAction("Naar voren halen", lambda: pt.open(None))
+            ts.addAction(f"{name} op het tweede scherm bekijken", lambda: pt.link and pt.link.send(speel=name))
+        ts.addAction("Naar voorgrond", lambda: pt.open(None))
         ts.addAction("Sluiten", lambda: pt.may_close() and pt.close())
     elif pt is not None and other:
-        m.addAction(Z.T.micon("guide2"), f"ZoomTV ook op {other[0].name()}", lambda: pt.open(other[0]))
-    tw = Z.QMenu(m) if scherm2.SECOND else m.addMenu(Z.T.micon("tv"), "Tweede beeld (klein venster)")
-    tw.addAction("Openen op dit scherm", lambda: _open_second(self, False))
+        m.addAction(Z.T.micon("guide2"), f"Tweede scherm openen op {other[0].name()}", lambda: pt.open(other[0]))
+    tw = Z.QMenu(m) if scherm2.SECOND else m.addMenu(Z.T.micon("tv"), "Beeld-in-beeld")
+    tw.addAction("Openen", lambda: _open_second(self, False))
     if _second(self):
         tw.addSeparator()
         _second(self).fill_menu(tw)
         tw.addSeparator()
-        tw.addAction("Tweede beeld sluiten", self.close_pip)
+        tw.addAction("Beeld-in-beeld sluiten", self.close_pip)
     if getattr(self, "_ttx", None) is not None:
         m.addAction(Z.T.micon("list"), "Teletekst\tX", self._ttx.toggle)
-    sub = m.addMenu(Z.T.micon("zoom"), "Beeldweergave")
+    sub = m.addMenu(Z.T.micon("zoom"), "Videoweergave")
     grp = QActionGroup(sub)
     cur = self.s.get("ds_renderer") or "madvr"
     for key, (_clsid, name) in dsengine.RENDERERS.items():
@@ -426,7 +426,7 @@ def _set_renderer(self, key):
     self.save_now()
     self.player.set_renderer(key)
     extra = " (zonder Superzoom)" if key == "evr" and self.zoom_mode == 1 else ""
-    self.osd(f"Beeldweergave: {dsengine.RENDERERS[key][1]}{extra}", 3000)
+    self.osd(f"Videoweergave: {dsengine.RENDERERS[key][1]}{extra}", 3000)
 
 
 M.build_context_menu = _build_context_menu
@@ -506,7 +506,7 @@ _ttx_on_top("raise_osds")
 _ttx_on_top("_place_catcher")
 import extras                                       # noqa: E402
 _k = next((k for k in extras.KEYS if any("ndertitel" in what for _t, what in k[2])), extras.KEYS[-1])
-_k[2].append(("X", "Teletekst (cijfers = pagina, pijltjes = bladeren)"))
+_k[2].append(("X", "Teletekst. Typ een paginanummer of blader met de pijltjes"))
 M.vsr_state = lambda self: 0.0
 M.hdr_info = lambda self: {"pq": "HDR10", "hlg": "HLG"}.get((self.prop("video-params") or {}).get("gamma"), "")
 
@@ -629,7 +629,7 @@ def _may(self):
         return False
     if getattr(self, "_tell_quiet", False):
         self._tell_quiet = False
-        QTimer.singleShot(2500, lambda: self._opt("mute") in (True, "yes") and self.osd("🔇  Geluid uit, druk op M", 8000))
+        QTimer.singleShot(2500, lambda: self._opt("mute") in (True, "yes") and self.osd("Geluid uit. Druk op M om het in te schakelen", 8000))
     return True
 
 
@@ -831,23 +831,6 @@ def main():
     app.setStyleSheet(Z.T.STYLESHEET)
     app._titlebar = Z.TitleBarColor(app)
 
-    class _MadvrKeys(QObject):
-        """Ctrl+J (madVR-gegevens aan/uit) aan madVR geven; ZoomTV zelf gebruikt Ctrl+J niet."""
-        busy_until = 0.0
-
-        def eventFilter(self, obj, e):
-            if e.type() in (QEvent.KeyPress, QEvent.ShortcutOverride) and e.key() == Qt.Key_J \
-                    and e.modifiers() & Qt.ControlModifier:
-                if e.type() == QEvent.KeyPress and time.time() > self.busy_until:
-                    self.busy_until = time.time() + 1.5
-                    mw = getattr(app, "main_window", None)
-                    if mw is not None:        # madVR reageert in het speler-proces niet op toetsen, ook niet via keyPress
-                        mw.osd("Ctrl+J (madVR-gegevens) werkt niet in ZoomTV DS" if FROZEN else
-                               "Sluit ZoomTV DS en start madvr_info.bat: daar werkt Ctrl+J", 5000)
-                return True
-            return False
-    app._madvr_keys = _MadvrKeys()
-    app.installEventFilter(app._madvr_keys)
     app._keyboard_back = KeyboardBack()
     app.installEventFilter(app._keyboard_back)
     w = Z.MainWindow(_NoMpv())

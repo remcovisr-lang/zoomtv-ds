@@ -31,9 +31,7 @@ def make_backup(main):
         return
     ans = QMessageBox.question(
         main, "Back-up maken",
-        "Wachtwoorden van je accounts meenemen in de back-up?\n\n"
-        "Ja = handig bij een nieuwe pc, maar bewaar het bestand dan veilig (wachtwoorden staan er leesbaar in).\n"
-        "Nee = na terugzetten vul je de wachtwoorden opnieuw in.",
+        "Wil je de wachtwoorden van je accounts meenemen in de back-up?\n\nKies Ja als je de back-up op een nieuwe pc wilt gebruiken. De wachtwoorden zijn leesbaar in het bestand, dus bewaar het veilig.\nKies Nee om de wachtwoorden na het herstellen opnieuw in te vullen.",
         QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.No)
     if ans == QMessageBox.Cancel:
         return
@@ -52,10 +50,10 @@ def make_backup(main):
             z.writestr(MEMBER, json.dumps(data, indent=2, ensure_ascii=False))
             z.writestr("LEESMIJ.txt",
                        f"ZoomTV-back-up van {dt.datetime.now():%d-%m-%Y %H:%M}, versie {getattr(main, 'APP_VERSION', '?')}.\n"
-                       "Terugzetten: ☰ → Account en playlist → Back-up terugzetten…\n"
+                       "Terugzetten: ZoomTV > Account en zenders > Back-up herstellen…\n"
                        + ("Let op: bevat wachtwoorden.\n" if ans == QMessageBox.Yes else ""))
     except OSError as e:
-        QMessageBox.warning(main, "Back-up", f"Opslaan is mislukt:\n{e}")
+        QMessageBox.warning(main, "Back-up", f"De back-up kon niet worden opgeslagen.\n\nDetails: {e}")
         return
     QMessageBox.information(main, "Back-up", f"Back-up opgeslagen:\n{path}")
 
@@ -69,7 +67,7 @@ def restore_backup(main):
         with zipfile.ZipFile(path) as z:
             data = json.loads(z.read(MEMBER).decode("utf-8"))
     except Exception as e:
-        QMessageBox.warning(main, "Back-up", f"Dit is geen geldige ZoomTV-back-up:\n{e}")
+        QMessageBox.warning(main, "Back-up", "Dit bestand is geen geldige back-up van ZoomTV.")
         return
     accs = data.get("accounts") or []
     favs = len(data.get("favorites") or [])
@@ -91,11 +89,11 @@ def restore_backup(main):
     try:
         save_settings(new)
     except OSError as e:
-        QMessageBox.warning(main, "Back-up", f"Terugzetten is mislukt:\n{e}")
+        QMessageBox.warning(main, "Back-up", f"De back-up kon niet worden hersteld.\n\nDetails: {e}")
         return
     main._restored = True          # bij afsluiten de teruggezette instellingen niet overschrijven
-    if QMessageBox.question(main, "Back-up teruggezet",
-                            "Klaar. ZoomTV moet opnieuw starten om alles te laden. Nu herstarten?") == QMessageBox.Yes:
+    if QMessageBox.question(main, "Back-up hersteld",
+                            "De back-up is hersteld. Wil je ZoomTV nu opnieuw starten?") == QMessageBox.Yes:
         restart(main)
 
 

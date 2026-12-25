@@ -263,6 +263,9 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Plan: 1 teksten en menu's, 2 Nederlands + Engels, 3 uiterlijk (welkomstscherm, Over met licenties, nieuw icoon, nieuwe naam: "ZoomTV" ligt te dicht op Zoom),
   4 Storepakket (MSIX, zonder eigen updater), 5 Storepagina (privacyverklaring, demo-account, nooit het account van de gebruiker).
 - Stap 1: voorstel oud -> nieuw staat in docs/teksten_voorstel.txt (`oud => nieuw`, `-` = vervalt) en als Claude-sheet "ZoomTV teksten: oud en nieuw"
-  (https://claude.ai/artifact/4nGJRnfD24bQE6sYxWVcny), waar de gebruiker opmerkingen zet. De app is nog NIET aangepast: eerst zijn akkoord.
+  (https://claude.ai/artifact/4nGJRnfD24bQE6sYxWVcny), waar de gebruiker opmerkingen zet. Akkoord 01:47 ("alles goed"), verwerkt in 1.4.0.
   Controle of elke oude tekst nog in de code staat: `python3 tools/teksten_controle.py`.
 - Voor de Store is de mpv-versie (zoomtv) het handigst: die heeft geen K-Lite nodig. Teksten eerst hier, daarna daar.
+- 1.4.0: alle teksten uit het voorstel verwerkt, plus een tweede ronde (tips, sneltoetsen, instellingen, opnamevenster). Uitzondering: "Groepen sorteren:" is
+  gebleven, want dat veld kiest een sortering. Technische foutdetails gaan via `_log_err` naar fouten.log (adressen worden weggelaten). De Ctrl+J-afvanger is weg.
+  Nieuwe teksten: volg het tabblad Schrijfwijze (verwijderen, herstellen, geluid, beeld-in-beeld, tv-gids, geen emoji, geen techniek in beeld).

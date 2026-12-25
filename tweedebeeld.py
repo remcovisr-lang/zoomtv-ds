@@ -149,18 +149,18 @@ class Bar(QWidget):
         self.b_back = B("10", "10 seconden terug (pijl links)", lambda: win.jump(-10), icon="back")
         self.b_play = B("", "Pauze / afspelen (spatie)", win.toggle_pause, icon="pause")
         self.b_fwd = B("10", "10 seconden vooruit (pijl rechts)", lambda: win.jump(10), icon="fwd")
-        self.b_live = B("LIVE", "Rood = live · grijs = je kijkt terug: klik om naar live te gaan (End)", win.go_live, icon="live")
+        self.b_live = B("LIVE", "Terug naar live (End)", win.go_live, icon="live")
         self.b_list = B("Zenders", "Zenderlijst (L)", win.toggle_panel, wide=True, icon="list")
-        self.b_audio = B("Audio", "Audiospoor kiezen (A = volgende)", lambda: self._popup(self.b_audio, win.audio_menu()), wide=True, icon="audio")
-        self.b_zoom = B("Zoom", "Zoomstand van dit beeld (Z = volgende)", lambda: self._popup(self.b_zoom, win.zoom_menu()), wide=True, icon="zoom")
-        self.b_mute = B("", "Geluid van dit beeld (M). Aan = het grote beeld wordt stil.", win.toggle_sound, icon="mute")
+        self.b_audio = B("Geluid", "Audiospoor kiezen (A)", lambda: self._popup(self.b_audio, win.audio_menu()), wide=True, icon="audio")
+        self.b_zoom = B("Zoom", "Zoomstand (Z)", lambda: self._popup(self.b_zoom, win.zoom_menu()), wide=True, icon="zoom")
+        self.b_mute = B("", "Geluid van beeld-in-beeld (M)", win.toggle_sound, icon="mute")
         self.vol = QSlider(Qt.Horizontal)
         self.vol.setRange(0, 100)
         self.vol.setCursor(Qt.PointingHandCursor)
         self.vol.setToolTip("Volume (of het muiswiel op het beeld)")
         self.b_scr = B("", "Naar het andere scherm (S)", win.other_screen, icon="guide2")
-        self.b_big = B("", "Heel scherm / klein venster (dubbelklik, F)", win.toggle_big, icon="fs")
-        self.b_quit = B("", "Tweede beeld sluiten", win.close, icon="close")
+        self.b_big = B("", "Volledig scherm (F)", win.toggle_big, icon="fs")
+        self.b_quit = B("", "Beeld-in-beeld sluiten", win.close, icon="close")
         self.b_quit.setObjectName("quit")
         for w in (self.b_prev, self.b_next, self.b_back, self.b_play, self.b_fwd, self.b_live, None, self.b_list, self.b_audio,
                   self.b_zoom, None, self.b_mute, self.vol, self.b_scr, self.b_big, self.b_quit):
@@ -279,7 +279,7 @@ class SecondWindow(QWidget):
     def __init__(self, main, log):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint)
         self.main, self.log = main, log
-        self.setWindowTitle("Tweede beeld — ZoomTV DS")
+        self.setWindowTitle("Beeld-in-beeld – ZoomTV")
         self.setWindowIcon(main.windowIcon())
         self.setObjectName("Tweede")
         self.setStyleSheet("#Tweede { background:black; }")
@@ -356,7 +356,7 @@ class SecondWindow(QWidget):
             box.view().setStyleSheet(pop)
             box.view().window().setStyleSheet(f"background:{T.OSD_SOLID}; border:none;")
             box.setMaxVisibleItems(18)
-        kop = QLabel("Zenders tweede beeld", pn)
+        kop = QLabel("Zenders voor beeld-in-beeld", pn)
         kop.setObjectName("Kop2")
         for x in (kop, self.acc_box, self.find, self.grp_box):
             v.addWidget(x)
@@ -433,7 +433,7 @@ class SecondWindow(QWidget):
     def other_screen(self):
         ss = self._screens()
         if len(ss) < 2:
-            return self.say("Geen tweede scherm gevonden")
+            return self.say("Er is geen tweede scherm aangesloten")
         self.show_on(ss[(ss.index(self.screen()) + 1) % len(ss)], self.big)
         self.remember()
 
@@ -541,10 +541,10 @@ class SecondWindow(QWidget):
         m.addSeparator()
         for n, s in enumerate(self._screens()):
             naam = f"{s.name()} ({s.size().width()}×{s.size().height()})"
-            m.addAction(f"Heel scherm op {naam}", lambda s=s: self.show_on(s, True))
-        m.addAction("Klein venster op dit scherm", lambda: self.show_on(self.screen(), False))
+            m.addAction(f"Volledig scherm op {naam}", lambda s=s: self.show_on(s, True))
+        m.addAction("Venster op dit scherm", lambda: self.show_on(self.screen(), False))
         m.addSeparator()
-        m.addAction("Tweede beeld sluiten", self.close)
+        m.addAction("Beeld-in-beeld sluiten", self.close)
         m.exec(gpos)
 
     def fill_menu(self, m):
@@ -559,8 +559,8 @@ class SecondWindow(QWidget):
             m.addAction(ic("restart"), f"Terug naar {self.last[1].name}\tBackspace", self.previous)
         m.addAction(ic("play" if self.paused() else "pause"), "Verder" if self.paused() else "Pauze", self.toggle_pause)
         if self.behind() > 3 or self.paused():
-            m.addAction(ic("live"), "Naar live\tEnd", self.go_live)
-        m.addAction(ic("mute" if self.sound() else "vol"), "Geluid uit" if self.sound() else "Geluid aan (grote beeld stil)", self.toggle_sound)
+            m.addAction(ic("live"), "Terug naar live\tEnd", self.go_live)
+        m.addAction(ic("mute" if self.sound() else "vol"), "Geluid uit" if self.sound() else "Geluid hier afspelen", self.toggle_sound)
         self.zoom_menu(m.addMenu(ic("zoom"), "Zoom"))
         self.audio_menu(m.addMenu(ic("audio"), "Audiospoor"))
 
@@ -678,7 +678,7 @@ class SecondWindow(QWidget):
             return self.say("Deze zender heeft één audiospoor")
         t = ts[(next((n for n, x in enumerate(ts) if x.get("selected")), -1) + 1) % len(ts)]
         self.player["aid"] = t.get("id")
-        self.say("Audio: " + (t.get("lang") or t.get("title") or f"spoor {t.get('id')}"))
+        self.say("Audiospoor: " + (t.get("lang") or t.get("title") or f"spoor {t.get('id')}"))
 
     def previous(self):
         """Terug naar de vorige zender"""
@@ -712,7 +712,7 @@ class SecondWindow(QWidget):
         self.acc_box.clear()
         for n, a in enumerate(self.accounts()):
             self.acc_box.addItem((a.get("name") or f"Account {n + 1}")
-                                 + ("  (ook in het grote beeld)" if n == self.main.s.get("account", 0) else ""))
+                                 + ("  (in gebruik in het hoofdbeeld)" if n == self.main.s.get("account", 0) else ""))
         i = self.default_account() if i is None else i
         self.acc_box.setCurrentIndex(i)
         self.acc_box.blockSignals(False)
@@ -766,7 +766,8 @@ class SecondWindow(QWidget):
     def _on_loaded(self, i, chans, err, cached):
         if err:
             if i == self.acc:
-                self.status.setText(f"Zenders laden lukte niet: {err}")
+                self.main._log_err("zenders voor beeld-in-beeld", err)
+                self.status.setText("Zenders konden niet worden geladen")
             return
         first = not self.chans.get(i)
         self.chans[i] = chans
@@ -835,8 +836,7 @@ class SecondWindow(QWidget):
 
     def play(self, c):
         if self._same_account():
-            self.status.setText("Dit account staat maar 1 zender tegelijk toe en wordt al gebruikt door het grote beeld. "
-                                "Kies hierboven je andere account.")
+            self.status.setText("Dit account wordt al gebruikt en ondersteunt één zender tegelijk. Kies hierboven een ander account.")
             self.panel.show()
             return self.say("Kies je andere account")
         if self.cur is not None and self.cur.url != c.url:
@@ -850,7 +850,7 @@ class SecondWindow(QWidget):
         self._mark()
         if not self.sound() and not self.hinted:
             self.hinted = True
-            self.tell("🔇  Geluid uit, druk op M", 10000)
+            self.tell("Geluid uit. Druk op M om het in te schakelen", 10000)
 
     def _start(self):
         c, p = self.cur, self._ensure()
@@ -906,7 +906,7 @@ class SecondWindow(QWidget):
             self.bad_since = 0.0
             if self.fails >= 5:
                 self.want = False
-                return self.say("Geen beeld. Kies een andere zender.", 60000)
+                return self.say("Deze zender is nu niet beschikbaar. Kies een andere zender.", 60000)
             self.fails += 1
             self._start()
 
@@ -934,7 +934,7 @@ class SecondWindow(QWidget):
             self.player["mute"] = not on
         self.bar.refresh()
         self.hinted = True
-        self.tell("🔊  Geluid aan" if on else "🔇  Geluid uit, druk op M", 1500 if on else 4000)
+        self.tell("Geluid ingeschakeld" if on else "Geluid uit. Druk op M om het in te schakelen", 1500 if on else 4000)
         self.wake()
 
     def _volume(self, v):
