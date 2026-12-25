@@ -21,6 +21,9 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog
 RELEASES_REPO = "remcovisr-lang/zoomtv-releases"
 # latest-ds.json staat in dezelfde openbare repository als ZoomTV (die gebruikt latest.json), met de installer ernaast.
 JSON_URL = f"https://raw.githubusercontent.com/{RELEASES_REPO}/main/latest-ds.json"
+# Zelfde bestand via de API: die is binnen een minuut bij. Het gewone adres blijft tot ruim 5 min oud (25-12-2026: 1.4.4 stond er, ZoomTV zei
+# 'bijgewerkt'). De API mag maar 60x per uur per adres; lukt het niet, dan het gewone adres.
+API_URL = f"https://api.github.com/repos/{RELEASES_REPO}/contents/latest-ds.json"
 CHECK_EVERY = 24 * 3600
 
 
@@ -36,7 +39,7 @@ def is_newer(remote, local):
 
 
 def _get_json(url, timeout):
-    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "ZoomTV-DS-updater",
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github.raw+json", "User-Agent": "ZoomTV-DS-updater",
                                                "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
@@ -44,17 +47,21 @@ def _get_json(url, timeout):
 
 def fetch_latest(timeout=15):
     """-> dict(version, notes, url, size, sha256, page) van de nieuwste versie, of None als er nog niets staat.
-    Kijkt eerst naar latest.json, daarna naar een GitHub-release."""
-    best = None
-    try:
-        j = _get_json(JSON_URL + f"?t={int(time.time() // 600)}", timeout)
-        if j.get("version") and j.get("url"):
-            best = dict(version=str(j["version"]), notes=str(j.get("notes") or ""), url=j["url"],
-                        size=int(j.get("size") or 0), sha256=str(j.get("sha256") or ""),
-                        page=f"https://github.com/{RELEASES_REPO}")
-    except Exception:
-        vangnet.quiet()
-    return best                     # niet naar de GitHub-'releases' kijken: die zijn van het gewone ZoomTV
+    Kijkt eerst via de API, daarna op het gewone adres. Lukt geen van beide: fout."""
+    err = None
+    for url in (API_URL, JSON_URL + f"?t={int(time.time() // 600)}"):
+        try:
+            j = _get_json(url, timeout)
+            if j.get("version") and j.get("url"):
+                return dict(version=str(j["version"]), notes=str(j.get("notes") or ""), url=j["url"],
+                            size=int(j.get("size") or 0), sha256=str(j.get("sha256") or ""),
+                            page=f"https://github.com/{RELEASES_REPO}")
+        except Exception as e:
+            vangnet.quiet()
+            err = e
+    if err is not None:
+        raise err                   # niet 'bijgewerkt' melden als er niets te lezen viel
+    return None                     # niet naar de GitHub-'releases' kijken: die zijn van het gewone ZoomTV
 
 
 class _Sig(QObject):
