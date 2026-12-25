@@ -280,3 +280,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - `vangnet.quiet()` in 66 voorheen stille excepts: één regel per plek in fouten.log, begint met "stil:", zonder adressen.
 - Tests: tests/test_vangnet.py. `dshost --controle` (bij het bouwen) kijkt nu ook naar "pc wekken" en "levensteken".
 - Nog niet op de pc bewezen: echt wekken uit slaap, en een echte vastloper van madVR.
+- 1.4.1 uitgegeven 25-12, 02:30. Startcontrole goed, ook "pc wekken" en "levensteken".
