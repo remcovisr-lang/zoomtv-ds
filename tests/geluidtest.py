@@ -165,9 +165,9 @@ def main():
         log(f"KLAAR, {bad[0]} fout")
         p.terminate()
         app.quit()
-    steps = [(10500, lambda: (p.__setitem__("af", "norm"), play("luid.ts"))), (8500, quiet), (3000, loud), (100, live),
-             (100, devs), (100, lambda: None), (3000, lambda: None), (4500, dev_ok), (2500, dev_gone),
-             (3500, lambda: (p.__setitem__("audio-device", "auto"), p.__setitem__("af", ""), p.__setitem__("volume", 35), play("puls.ts"))),
+    steps = [(10500, lambda: (p.__setitem__("af", "norm"), play("luid.ts"))), (8500, quiet), (2000, loud), (100, live),
+             (2500, devs), (3000, dev_ok), (1500, dev_gone), (2500, lambda: play("puls.ts")),
+             (3000, lambda: (p.__setitem__("audio-device", "auto"), p.__setitem__("af", ""), p.__setitem__("volume", 35))),
              (100, lambda: measure(0)), (2500, lambda: p.__setitem__("audio-delay", 0.4)), (100, lambda: measure(0.4)),
              (2500, lambda: p.__setitem__("audio-delay", -0.4)), (100, lambda: measure(-0.4)), (100, done)]
 
