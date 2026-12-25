@@ -324,3 +324,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Alle 3 vastlopers bij "suspend" waren met verborgen beeld (15:22, 15:25, 15:30), 6x zichtbaar ging goed; los nagemeten lukt het niet na te spelen
   (verborgentest speelt zonder tweede ZoomTV). Daarom bij verborgen beeld al na 1,5 s ingrijpen (`_let_go`), niet tijdens een opname.
 - Diagnose 1.4.4 (15:51): geen vastloper.
+- Gebouwd en uitgegeven 25-12-2026 16:03. Afspraak (gebruiker, 15:59): bouwen en uitgeven van ZoomTV DS mag voortaan zonder vooraf te vragen.
