@@ -343,3 +343,5 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Zet de gebruiker HDR zelf aan in Windows terwijl ZoomTV loopt, dan blijft dat vanaf de volgende film staan (`_tell_hdr`).
 - Let op: krijgt madVR van LAV te horen dat het gewoon beeld is, dan rekent madVR het ook zo om. Dat staat dan als "let op" in het logboek.
 - Gebouwd en uitgegeven 25-12-2026 16:33.
+- Zelf op de pc nagekeken via schermbesturing (25-12-2026 16:32-16:37): 4K HDR op de 34 inch + op de 27 inch gewoon -> HDR (The Dog Stars, Mijn media) -> gewoon,
+  steeds vanuit het menu. Alles startte binnen ca. 7-10 s, HDR ging op de 27 inch vanzelf aan en uit, 0 overgeslagen beelden, geen vastloper.

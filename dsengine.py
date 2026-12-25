@@ -1393,7 +1393,7 @@ class _Engine:
         self.set(**{"track-list": tl, "vid": sel["video"], "aid": sel["audio"],
                     "video-params": vp, "audio-params": {"codec": aname} if aname else None, "container-fps": fps,
                     "video-codec-name": vname.split("(")[-1].split(",")[0].strip() if "(" in vname else None,
-                    "audio-codec-name": aname.split("(")[-1].split(",")[0].strip() if "(" in aname else None})
+                    "audio-codec-name": _codec(aname)})
 
     def _refill(self, g, lv, pos):
         now, ready = time.time(), lv.index.ready()
@@ -1756,6 +1756,12 @@ class HangGuard:
         if self.still >= (self.SLOW if opening or self.job in self.SLOW_JOBS else self.QUICK):
             return f"{self.still} s vast bij '{self.job or 'niets'}'"
         return ""
+
+
+def _codec(title):
+    """'Dutch (eac3, 48000 Hz, 5.1(side), 640 kb/s)' -> 'eac3' (stond als 'SIDE)' bij de technische gegevens)"""
+    m = re.search(r"\(([^(),]+),", title)
+    return m[1].strip() if m else None
 
 
 def must_rescue(job, still, quiet, gui, hidden=0.0, step=""):
