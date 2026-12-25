@@ -845,22 +845,10 @@ class _Graph:
             except Exception:
                 pass                                    # mag pas na het eerste beeld
 
-    def _unhide(self):
-        """madVR tekent niet zolang ons venster verborgen is, en stoppen kan dan blijven hangen: eerst los en buiten beeld laten zien."""
-        for k, v in (("Visible", 0), ("Owner", 0), ("WindowStyle", 0x80000000), ("WindowStyleEx", 0x08000080)):    # los, zonder taakbalk of focus
-            setattr(self.vw, k, v)
-        self.vw.SetWindowPosition(-32000, -32000, 64, 36)
-        self.vw.Visible = -1
-        time.sleep(0.05)
-
     def close(self):
-        if os.environ.get("ZOOMTVDS_VERBORGEN") and self.vw is not None and not _shown(self.owner):
-            try:
-                self._unhide()
-            except Exception as e:
-                self.log(f"DS: verborgen beeld losmaken mislukt ({e})")
-        for fn in (lambda: self.mc.Stop(), lambda: setattr(self.vw, "Visible", 0),
-                   lambda: setattr(self.vw, "Owner", 0)):
+        for step, fn in (("stoppen", lambda: self.mc.Stop()), ("verbergen", lambda: setattr(self.vw, "Visible", 0)),
+                         ("losmaken", lambda: setattr(self.vw, "Owner", 0))):
+            STEP[0] = step                          # blijft madVR hier hangen, dan staat in het logboek waarbij
             try:
                 fn()
             except Exception:
@@ -873,12 +861,14 @@ class _Graph:
                 self.log(f"DS: geluid {self.tap.delay / 1e4:+.0f} ms, {self.tap.skipped} blokjes overgeslagen, {self.tap.errors} fouten")
             self.tap.close()
         self.tap = self.sound_dev = None
+        STEP[0] = "opruimen"
         self.mc = self.ev = self.ms = self.audio = self.bv = self.ss = self.vw = self.src = self.graph = None
         self.evr = self.shaders = self.cmd = self._qual = self.rend = None
         gc.collect()
         if self.evr_hwnd:
             ctypes.windll.user32.DestroyWindow(c_void_p(self.evr_hwnd))
             self.evr_hwnd = None
+        STEP[0] = ""
 
     # ---- sporen (LAV Splitter: IAMStreamSelect, namen beginnen met "V:", "A:" of "S:")
     def tracks(self):
@@ -1716,6 +1706,9 @@ def _shown(hwnd):
         return True
 
 
+STEP = [""]                                      # waar het afsluiten van de graaf nu mee bezig is
+
+
 class Pulse:
     """Levensteken van het speler-proces: elke seconde (eigen thread) hoe lang de hoofdlus al stilstaat, en bij welke opdracht.
     Er wordt geteld in stappen, niet met de klok: na slaapstand van de pc telt de slaaptijd dus niet mee."""
@@ -1731,7 +1724,7 @@ class Pulse:
         while True:
             time.sleep(1)
             still, seen = (still + 1 if self.n == seen else 0), self.n
-            self.send({"pulse": [still, self.job]})
+            self.send({"pulse": [still, self.job], "step": STEP[0]})
 
 
 class HangGuard:
@@ -1784,6 +1777,7 @@ class DSPlayer:
                        "seekable": False, "mpv-version": "DirectShow (madVR + LAV)"}
         self._opts, self._recorded, self._sound = {}, False, {}
         self._guard, self._ending = HangGuard(), False
+        self._step = ""
         self._gui_t = self._pulse_t = self._seen_t = time.time()      # laatste teken van leven: venster, speler, de redder zelf
         self._still, self._stills = None, []        # beeld stond stil; wanneer dat eerder gebeurde
         self.on_lost = None                         # on_lost(): speler onverwacht weg (gecrasht of vastgelopen); vanuit de leesthread
@@ -1833,7 +1827,7 @@ class DSPlayer:
                 continue
             why = must_rescue(self._guard.job, self._guard.still, now - self._pulse_t, now - self._gui_t)
             if why and not self._ending:
-                self.log(f"DS: {why}: speler opnieuw starten")
+                self.log(f"DS: {why}{', bij ' + self._step if self._step else ''}: speler opnieuw starten")
                 self._guard = HangGuard()
                 try:
                     p.kill()
@@ -1917,7 +1911,7 @@ class DSPlayer:
                     self._still = d["still"]                # _guard_step (hoofdthread) handelt het af
             elif "pulse" in d:
                 if proc is self._proc:
-                    self._pulse_t = time.time()
+                    self._pulse_t, self._step = time.time(), d.get("step") or ""
                     self._guard.pulse(*d["pulse"])
             elif "hdr" in d:
                 if self.on_hdr is None or d["hdr"][0] != self._seq:

@@ -1,6 +1,6 @@
 """ZoomTV DS op een tweede scherm: een complete tweede ZoomTV (eigen proces), met dezelfde mogelijkheden als de eerste.
 
-De eerste ("groot") start de tweede en houdt contact via een lokale verbinding: geluid staat bij één van beide aan, één
+De eerste ("groot") start de tweede en houdt contact via een lokale verbinding: geluid staat bij één van beide aan (of bij allebei: sound_both), één
 account met 1 verbinding speelt maar op één plek, en favorieten/kijkgeschiedenis van de tweede komen terug bij de eerste.
 De tweede heeft eigen instellingen in de map 'Scherm 2'; die worden bij elke start vers van de eerste gemaakt (OWN blijft)."""
 import copy
@@ -198,10 +198,31 @@ class Partner(QObject):
         except Exception:
             vangnet.quiet()
 
+    def _both(self, on):
+        """Geluid op beide schermen aan of uit; hier geldt alleen nog de eigen volumeregeling en M."""
+        self.main.s["sound_both"] = on
+        self.main.save_now()
+        if on and self.main._opt("mute") in (True, "yes"):
+            self.quieted = False
+            self._mute(False)
+
+    def set_both(self, on):
+        """Gekozen in het menu van dit scherm. Uit: het geluid blijft op dit scherm."""
+        self._both(on)
+        if self.link:
+            self.link.send(beide=int(on))
+            if not on:
+                self.muted = self.main._opt("mute") in (True, "yes")
+                if not self.muted:
+                    self.link.send(stil=1)
+        self.main.osd("Geluid op beide schermen. Regel het volume per scherm" if on else "Geluid op één scherm tegelijk", 4000)
+
     def _got(self, d):
         m = self.main
         if "stand" in d:
             self.other = d["stand"]
+        if "beide" in d:
+            self._both(bool(d["beide"]))
         if d.get("stil") and not self.muted:
             self.quieted = True
             self._mute(True)
@@ -243,7 +264,7 @@ class Partner(QObject):
         if not self.link or not m.player:
             return
         muted = m._opt("mute") in (True, "yes")
-        if self.muted and not muted:                 # hier ging het geluid aan: daar uit
+        if self.muted and not muted and not m.s.get("sound_both"):                 # hier ging het geluid aan: daar uit
             self.quieted = False
             self.link.send(stil=1)
         self.muted = muted

@@ -122,7 +122,7 @@ def init_player(self):
     except Exception:
         vangnet.quiet()
     self._partner = scherm2.Partner(self, ds_log)
-    if scherm2.SECOND:                               # begint stil: het grote scherm heeft het geluid
+    if scherm2.SECOND and not self.s.get("sound_both"):      # begint stil: het grote scherm heeft het geluid
         self.player["mute"] = True
         self._tell_quiet = True
     self.poll_timer.start()
@@ -434,6 +434,11 @@ def _build_context_menu(self):
     m = _orig_menu(self)
     pt = getattr(self, "_partner", None)
     other = [s for s in QApplication.screens() if s is not self.screen()]
+    if pt is not None and (scherm2.SECOND or pt.running()):
+        both = m.addAction(Z.T.micon("audio"), "Geluid op beide schermen")
+        both.setCheckable(True)
+        both.setChecked(bool(self.s.get("sound_both")))
+        both.triggered.connect(pt.set_both)
     if scherm2.SECOND:
         m.addAction(Z.T.micon("close"), "Tweede scherm sluiten", self.close)
     elif pt is not None and pt.running():

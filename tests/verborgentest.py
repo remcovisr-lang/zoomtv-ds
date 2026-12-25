@@ -1,5 +1,5 @@
-"""Test op de pc: laat madVR los als het beeld verborgen is (menu open)? Meet hoe lang loslaten duurt: zichtbaar, verborgen, verborgen
-+ pauze, en verborgen met de omweg ZOOMTVDS_VERBORGEN. Geen provider, geen geluid, HDR van Windows blijft af. Resultaat: verborgentest.log."""
+"""Test op de pc: laat madVR los als het beeld verborgen is (menu open)? Meet hoe lang loslaten duurt: zichtbaar, verborgen en
+verborgen + pauze. Uitslag 25-12-2026: altijd 0,3 s, dus verborgen beeld is NIET de oorzaak van vastlopen. Geen provider, geen geluid, HDR van Windows blijft af. Resultaat: verborgentest.log."""
 import os
 import sys
 import time
@@ -36,10 +36,9 @@ def pump(sec, until=lambda: False):
 
 
 FILMS = [("SDR", os.path.join(HERE, "tests", "lijnen.mp4")), ("HDR", os.path.join(HERE, "tests", "hdrlang.mp4"))]
-for way in ("", "1"):
-    os.environ["ZOOMTVDS_VERBORGEN"] = way
+for _ in (1,):
     for name, film in FILMS:
-        for state in ("zichtbaar", "verborgen", "verborgen+pauze") if not way else ("verborgen", "verborgen+pauze"):
+        for state in ("zichtbaar", "verborgen", "verborgen+pauze"):
             vid.show()
             p = dsengine.DSPlayer(vid, log=lambda t: log("   " + t))
             p._guard_t.stop()
@@ -55,7 +54,7 @@ for way in ("", "1"):
             pid = p._proc.pid
             p._send(["suspend"])
             took = pump(9, lambda: p.cached("ds-suspended")[1] or not p.alive())
-            log(f"UITKOMST omweg={way or 'nee'} {name} {state}: {'LOS' if p.cached('ds-suspended')[1] else 'HING, speler afgebroken' if not p.alive() else 'HANGT'} "
+            log(f"UITKOMST {name} {state}: {'LOS' if p.cached('ds-suspended')[1] else 'HING, speler afgebroken' if not p.alive() else 'HANGT'} "
                 f"na {took:.1f} s (pid {pid})")
             p.terminate()
             pump(0.5)

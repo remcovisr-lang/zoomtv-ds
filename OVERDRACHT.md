@@ -301,3 +301,16 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Op de pc (13:36, hdr2test met HDR expres laat ontdekt): beide films spelen na elke omschakeling door. Tijdens het omschakelen reageert het venster
   op de 27 inch nog 4-5 s niet; dat is Windows (de aanroep is dan al klaar). Nog niet op de pc getest: het gewone geval, HDR vooraf bekend uit de mp4-kop.
 - 1.4.3 uitgegeven 25-12, 13:43. Startcontrole goed.
+
+## 1.4.4 (25-12-2026): tweede scherm hing weer, geluid op beide schermen
+- Diagnose 15:26: 27 inch hing om 15:22:24 toen de 34 inch naar HDR ging ("suspend" kwam nooit klaar), en bij afsluiten 15:25 weer. Het venster
+  zelf hing mee, dus `_guard_step` (QTimer in dat venster) kon niets doen. Nu: `DSPlayer._rescue` (eigen thread) + `must_rescue`: "suspend" 3 s
+  vast = speler afbreken; film gaat verder via `_on_lost` (wacht op `hdr_hold`). Nagespeeld in de cloud: los na 3,5-4 s.
+- Oorzaak in madVR zelf onbekend. Vermoeden "beeld verborgen" gemeten met tests/verborgentest.bat (15:34): niet waar, altijd 0,3 s los. Bij een
+  volgende keer staat in directshow.log bij welke stap (`STEP`: stoppen/verbergen/losmaken/opruimen).
+- "Beeld staat stil" telt niet meer als het beeld verborgen is (menu). Afsluiten: eerst speler weg, dan pas HDR terug.
+- `_tell_hdr`: HDR-stand van Windows vóór het openen naar de speler; hevcinfo: 8 bit = nooit HDR. Zo gaat HDR vooraf uit i.p.v. na 13 s.
+- DNS: alle adressen (laatste 30) worden bewaard, niet alleen trage; film startte na herstart pas na 12 s.
+- Geluid op beide schermen (wens 15:34): rechtermuismenu, `sound_both`, via `Partner.set_both`. Elk scherm eigen volume en M.
+- madVR-instellingen van de gebruiker zijn 25-12 15:14 op hoge kwaliteit gezet (NGU high, SSIM, Error Diffusion 2, HDR via pixel shaders;
+  34 inch 500 nits, 27 inch 800 nits). Terug: `restore default settings.bat` in de madVR-map.
