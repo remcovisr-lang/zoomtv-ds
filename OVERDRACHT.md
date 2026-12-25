@@ -333,3 +333,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
   (2) `must_rescue` breekt af als een sluitstap (`STEP`) 4 s vastzit, bij elke opdracht. Beide niet tijdens een opname.
 - Nagespeeld in de cloud met een namaakspeler (nieuwe film binnen 1 s; zonder voorzorg na ca. 7 s). Op de pc nog te bevestigen.
 - Het hoofdscherm noteert de afsluitcode van de tweede (`Partner._ended`). tests/foutencheck.bat leest zo nodig het Windows-logboek (alleen lezen).
+- Gebouwd en uitgegeven 25-12-2026 16:18.
