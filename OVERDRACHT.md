@@ -314,3 +314,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - Geluid op beide schermen (wens 15:34): rechtermuismenu, `sound_both`, via `Partner.set_both`. Elk scherm eigen volume en M.
 - madVR-instellingen van de gebruiker zijn 25-12 15:14 op hoge kwaliteit gezet (NGU high, SSIM, Error Diffusion 2, HDR via pixel shaders;
   34 inch 500 nits, 27 inch 800 nits). Terug: `restore default settings.bat` in de madVR-map.
+- Gebouwd en uitgegeven 25-12-2026 15:45. Nog te bevestigen door de gebruiker: geluid op beide schermen, geen vastloper meer bij HDR op het andere scherm.
