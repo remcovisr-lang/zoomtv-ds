@@ -269,3 +269,4 @@ Eerst: film starten -> HDR zien -> madVR los -> Windows om -> film opnieuw opene
 - 1.4.0: alle teksten uit het voorstel verwerkt, plus een tweede ronde (tips, sneltoetsen, instellingen, opnamevenster). Uitzondering: "Groepen sorteren:" is
   gebleven, want dat veld kiest een sortering. Technische foutdetails gaan via `_log_err` naar fouten.log (adressen worden weggelaten). De Ctrl+J-afvanger is weg.
   Nieuwe teksten: volg het tabblad Schrijfwijze (verwijderen, herstellen, geluid, beeld-in-beeld, tv-gids, geen emoji, geen techniek in beeld).
+- 1.4.0 uitgegeven 25-12, 02:00. Startcontrole goed. Nog niet door de gebruiker bekeken op zijn pc. Volgende stap: 2 (Engels, met taalkeuze).
